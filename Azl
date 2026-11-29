@@ -1,376 +1,412 @@
 --[[
-    ═══════════════════════════════════════════════════════════
-    FPS BOOST + CLAY LOOK + FPS HUD + TEAM + SMOOTH + PING OPT
-    Version: 1.5
-    ═══════════════════════════════════════════════════════════
+╔══════════════════════════════════════════════════════════════╗
+║  ULTRA CLAY SYSTEM v2.0                                      ║
+║  Clay + Team + Smooth + Ping + HUD + Profiles + Adaptive    ║
+║                                                              ║
+║  Controls:                                                   ║
+║    F1 - Toggle HUD                                           ║
+║    F2 - Toggle Team Outlines                                 ║
+║    F3 - Cycle Quality Profiles                               ║
+║    F4 - Toggle Auto Quality                                  ║
+╚══════════════════════════════════════════════════════════════╝
 ]]
 
 local SCRIPT_NAME    = "FPS_Clay_HUD"
-local SCRIPT_VERSION = 1.5
+local SCRIPT_VERSION = 2.0
 
-local Players      = game:GetService("Players")
-local RunService   = game:GetService("RunService")
-local Lighting     = game:GetService("Lighting")
-local Workspace    = game:GetService("Workspace")
-local TweenService = game:GetService("TweenService")
-local Stats        = game:GetService("Stats")
-local SoundService = game:GetService("SoundService")
+-- ═══════════════════════════════════════════════════════════════
+-- SERVICES
+-- ═══════════════════════════════════════════════════════════════
+local Players            = game:GetService("Players")
+local RunService         = game:GetService("RunService")
+local Lighting           = game:GetService("Lighting")
+local Workspace          = game:GetService("Workspace")
+local TweenService       = game:GetService("TweenService")
+local Stats              = game:GetService("Stats")
+local SoundService       = game:GetService("SoundService")
+local CollectionService  = game:GetService("CollectionService")
+local UserInputService   = game:GetService("UserInputService")
 
 local player    = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- ═══════════════════════════════════════════════════════════
--- 🔄 HOT-RELOAD
--- ═══════════════════════════════════════════════════════════
-script:SetAttribute("Version", SCRIPT_VERSION)
-_G.__FPS_CLAY_HUD = _G.__FPS_CLAY_HUD or {}
-local State = _G.__FPS_CLAY_HUD
-
-if State.Version and State.Version >= SCRIPT_VERSION then
-    warn(("[%s] Duplicate. Destroying."):format(SCRIPT_NAME))
-    script:Destroy(); return
-end
-
-if State.Cleanup then pcall(State.Cleanup) end
-
-local _conns = {}
-local function track(c) table.insert(_conns, c); return c end
-
-local function cleanup()
-    for _, c in ipairs(_conns) do pcall(function() c:Disconnect() end) end
-    _conns = {}
-    local pg = player:FindFirstChild("PlayerGui")
-    if pg then
-        local g = pg:FindFirstChild("FPS_HUD")
-        if g then g:Destroy() end
-    end
-    for _, v in ipairs(Lighting:GetChildren()) do
-        if v.Name == "FPS_HUD_Blur" or string.sub(v.Name, 1, 13) == "FPS_HUD_Clay_" then
-            v:Destroy()
-        end
-    end
-    for _, plr in ipairs(Players:GetPlayers()) do
-        local char = plr.Character
-        if char then
-            local h = char:FindFirstChild("__TeamHL"); if h then h:Destroy() end
-            local head = char:FindFirstChild("Head")
-            if head then
-                local t = head:FindFirstChild("__TeamTag"); if t then t:Destroy() end
+-- ═══════════════════════════════════════════════════════════════
+-- MAID (Connection/Instance/Task cleanup)
+-- ═══════════════════════════════════════════════════════════════
+local function newMaid()
+    local items = {}
+    return {
+        Give = function(_, item) items[#items + 1] = item; return item end,
+        Clean = function(_)
+            for i = #items, 1, -1 do
+                local it = items[i]; items[i] = nil
+                pcall(function()
+                    if typeof(it) == "RBXScriptConnection" then it:Disconnect()
+                    elseif typeof(it) == "Instance" then it:Destroy()
+                    elseif typeof(it) == "thread" then task.cancel(it)
+                    elseif type(it) == "function" then it() end
+                end)
             end
-        end
-    end
-    if State.Version == SCRIPT_VERSION then State.Version = nil end
+        end,
+    }
 end
 
-State.Cleanup = cleanup
-State.Version = SCRIPT_VERSION
-State.Reload  = function()
-    if State.Cleanup then pcall(State.Cleanup) end
-    State.Version = nil
-    script:Destroy()
-end
+-- ═══════════════════════════════════════════════════════════════
+-- TAGS (CollectionService — skip reprocessing)
+-- ═══════════════════════════════════════════════════════════════
+local TAG_CLAYED = "UC_v2_Clay"
+local TAG_TEAMHL = "UC_v2_TeamHL"
 
-track(script.Destroying:Connect(function()
-    if State.Version == SCRIPT_VERSION then cleanup() end
-end))
-
--- ═══════════════════════════════════════════════════════════
--- ⚙️ CONFIG
--- ═══════════════════════════════════════════════════════════
-local CONFIG = {
-    -- 🎨 Clay
-    CLAY_MATERIAL = Enum.Material.SmoothPlastic,
-    REMOVE_DECALS = true, REMOVE_PARTICLES = true, REMOVE_LIGHTS = true,
-    DISABLE_SHADOWS = true, HIDE_BILLBOARDS = true,
-    OPTIMIZE_CHARACTERS = true, REMOVE_ACCESSORIES = false,
-    OPTIMIZE_TERRAIN = true,
-    UNIFY_CHARACTER_COLOR = true,
-    CLAY_SKIN_COLOR = Color3.fromRGB(232, 205, 175),
-
-    -- 🎭 Clay Look
-    CLAY_LOOK_ENABLED = true,
-    CLAY_LOOK = {
-        Saturation = 0.42, Contrast = -0.08, ColorBright = 0.02,
-        TintColor = Color3.fromRGB(255, 245, 235),
-        BloomIntensity = 0.6, BloomSize = 28, BloomThreshold = 1.0,
-        DOF_Enabled = true, DOF_FarIntensity = 0.08,
-        DOF_FocusDistance = 35, DOF_InFocusRadius = 12, DOF_NearIntensity = 0,
-        Ambient = Color3.fromRGB(105,98,90),
-        OutdoorAmbient = Color3.fromRGB(165,150,135),
-        LightBrightness = 2.8, ClockTime = 14.0,
-        EnvironmentDiffuseScale = 0.75, EnvironmentSpecularScale = 0.3,
-        FogEnabled = true, FogColor = Color3.fromRGB(235,225,215),
-        FogStart = 200, FogEnd = 1500,
-        HideCelestialBodies = true, HideStars = true,
-        AtmosDensity = 0.3, AtmosHaze = 1.8, AtmosGlare = 0.15,
-        AtmosOffset = 0.1, AtmosDecay = Color3.fromRGB(135,125,115),
+-- ═══════════════════════════════════════════════════════════════
+-- PROFILES (สลับสด)
+-- ═══════════════════════════════════════════════════════════════
+local PROFILES = {
+    Ultra = {
+        Label = "Ultra",
+        ClayMat = Enum.Material.SmoothPlastic,
+        KillParticles = false, KillSounds = false, KillLights = false,
+        Bloom = 0.8, DOF = true, DOFFar = 0.08, Saturation = 0.45,
+        SweepInterval = 10, LOD = 500,
     },
-
-    -- 👥 TEAM (Outline เท่านั้น ไม่มี UI)
-    TEAM_ENABLED = true,
-    TEAM = {
-        TeamA_Outline = Color3.fromRGB(70, 140, 255),
-        TeamA_Fill    = Color3.fromRGB(120, 190, 255),
-        TeamB_Outline = Color3.fromRGB(255, 80, 80),
-        TeamB_Fill    = Color3.fromRGB(255, 150, 150),
-        Unknown_Outline = Color3.fromRGB(180, 180, 180),
-        Unknown_Fill    = Color3.fromRGB(220, 220, 220),
-        ShowOutline   = true,
-        ShowNameTag   = false,   -- ✅ ปิด UI ตามที่ขอ
-        OutlineWidth  = 3,
-        FillTransparency = 0.65,
+    High = {
+        Label = "High",
+        ClayMat = Enum.Material.SmoothPlastic,
+        KillParticles = true, KillSounds = false, KillLights = true,
+        Bloom = 0.6, DOF = true, DOFFar = 0.06, Saturation = 0.42,
+        SweepInterval = 15, LOD = 400,
     },
-
-    -- 🎯 Hitbox
-    HITBOX_ENABLED = true,
-    HITBOX = {
-        DisableLimbCollision = true, DisableTripState = true,
-        DisableRagdollState = true, KeepHeadCollision = true,
-        NetworkOwner = true, SmoothPhysics = true,
+    Balanced = {
+        Label = "Balanced",
+        ClayMat = Enum.Material.SmoothPlastic,
+        KillParticles = true, KillSounds = false, KillLights = true,
+        Bloom = 0.4, DOF = false, DOFFar = 0, Saturation = 0.40,
+        SweepInterval = 25, LOD = 300,
     },
-
-    -- 🎬 Animation
-    ANIM_ENABLED = true,
-    ANIM = {
-        SmoothWeight = true, WeightTransition = 0.15,
-        EnsurePlaying = true, KillStuckTracks = true,
-        StuckCheckInterval = 0.5,
+    Boost = {
+        Label = "Boost",
+        ClayMat = Enum.Material.SmoothPlastic,
+        KillParticles = true, KillSounds = false, KillLights = true,
+        Bloom = 0, DOF = false, DOFFar = 0, Saturation = 0.40,
+        SweepInterval = 60, LOD = 200,
     },
-
-    -- 🌐 PING OPTIMIZER (ใหม่!)
-    PING_ENABLED = true,
-    PING = {
-        KillSounds          = true,   -- ปิดเสียงทั้งหมด (ลด bandwidth)
-        KillParticles       = true,   -- ปิด VFX (ลด bandwidth)
-        LockHumanoidStates  = true,   -- ล็อก state ที่ส่ง update ถี่
-        FixedPhysics        = true,   -- physics stepping ต่ำ → sync น้อย
-        ClientAnimThrottle  = true,   -- ลด animation replication คนอื่น
-        SoundServiceOpt     = true,   -- ปรับ SoundService
-        SmoothPingDisplay   = true,   -- กรอง ping ให้ดูเรียบ
-        PingSamples         = 12,
-        PingFilterRatio     = 0.7,    -- เก็บค่าต่ำสุด 70% (ตัด spike)
-        SlowHUDWhenIdle     = true,   -- HUD ช้าลงเมื่อไม่มีอะไรเปลี่ยน
-        IdleUpdateInterval  = 2.0,
-    },
-
-    -- 📊 HUD
-    HUD_POSITION = UDim2.new(1, -20, 0, 20),
-    HUD_WIDTH = 140, HUD_HEIGHT = 78,
-    HUD_UPDATE_INTERVAL = 0.5,
-    HUD_SHOW_PING = true, HUD_SHOW_GRAPH = true, HUD_GRAPH_BARS = 20,
-    HUD_USE_BLUR = false, HUD_ANIMATE_ENTRANCE = true,
-    COLORS = {
-        Excellent = Color3.fromRGB(0, 255, 140),
-        Good      = Color3.fromRGB(255, 210, 60),
-        Bad       = Color3.fromRGB(255, 70, 70),
-    },
-    THRESHOLDS = { Excellent = 50, Good = 30 },
 }
 
--- ═══════════════════════════════════════════════════════════
--- 🌐 PART 1: PING OPTIMIZER (ใหม่!)
--- ═══════════════════════════════════════════════════════════
-local function optimizeForPing()
-    if not CONFIG.PING_ENABLED then return end
-    local P = CONFIG.PING
+local PROFILE_ORDER = { "Ultra", "High", "Balanced", "Boost" }
 
-    -- 1) SoundService
-    if P.SoundServiceOpt then
-        pcall(function()
-            SoundService.RespectFilteringEnabled = true
-            SoundService.DopplerScale  = 0          -- หยุดเสียงตามตำแหน่ง
-            SoundService.DistanceFactor = 3.33
-            SoundService.RolloffScale  = 1
-        end)
-    end
+-- ═══════════════════════════════════════════════════════════════
+-- SNAPSHOT (เก็บค่าก่อนแก้)
+-- ═══════════════════════════════════════════════════════════════
+local SNAPSHOT = {
+    Lighting = {
+        GlobalShadows = Lighting.GlobalShadows, Outlines = Lighting.Outlines,
+        ShadowSoftness = Lighting.ShadowSoftness, Ambient = Lighting.Ambient,
+        OutdoorAmbient = Lighting.OutdoorAmbient, Brightness = Lighting.Brightness,
+        ClockTime = Lighting.ClockTime, FogColor = Lighting.FogColor,
+        FogStart = Lighting.FogStart, FogEnd = Lighting.FogEnd,
+    },
+    Workspace = {
+        PhysicsSteppingMethod = Workspace.PhysicsSteppingMethod,
+        ClientAnimatorThrottling = Workspace.ClientAnimatorThrottling,
+    },
+    SoundService = {
+        RespectFilteringEnabled = SoundService.RespectFilteringEnabled,
+        DopplerScale = SoundService.DopplerScale,
+        DistanceFactor = SoundService.DistanceFactor,
+        RolloffScale = SoundService.RolloffScale,
+    },
+}
 
-    -- 2) Physics Stepping (Fixed = น้อย sync events)
-    if P.FixedPhysics then
-        pcall(function()
-            Workspace.PhysicsSteppingMethod = Enum.PhysicsSteppingMethod.Fixed
-        end)
-    end
+-- ═══════════════════════════════════════════════════════════════
+-- STATE
+-- ═══════════════════════════════════════════════════════════════
+local State = {
+    Profile = "High",
+    AutoQuality = false,
+    ClayEnabled = true,
+    TeamEnabled = true,
+    HudVisible = true,
+    Maid = newMaid(),
+    Tasks = {},
+    FpsSamples = {},
+    PingSamples = {},
+    CleanStats = { Tasks = 0, Conns = 0, GUI = 0, FX = 0, HL = 0 },
+}
 
-    -- 3) Animation Replication (ลดของคนอื่น)
-    if P.ClientAnimThrottle then
-        pcall(function()
-            Workspace.ClientAnimatorThrottling = Enum.ClientAnimatorThrottlingMode.Optimized
-        end)
-    end
-
-    -- 4) Sound + Particle sweep
-    task.spawn(function()
-        for _, v in ipairs(Workspace:GetDescendants()) do
-            if P.KillSounds and v:IsA("Sound") then
-                v.Playing = false
-                v.Volume = 0
-                v:Destroy()
-            elseif P.KillParticles and (
-                v:IsA("ParticleEmitter") or v:IsA("Trail") or
-                v:IsA("Beam") or v:IsA("Smoke") or v:IsA("Fire") or
-                v:IsA("Sparkles")) then
-                v.Enabled = false
-                v:Destroy()
-            end
-        end
-        print(("[%s] 🌐 Sound/Particle sweep done"):format(SCRIPT_NAME))
-    end)
-
-    -- 5) จับของใหม่ที่โหลดทีหลัง
-    track(Workspace.DescendantAdded:Connect(function(v)
-        if not CONFIG.PING_ENABLED then return end
-        if CONFIG.PING.KillSounds and v:IsA("Sound") then
-            v.Playing = false; v.Volume = 0
-        elseif CONFIG.PING.KillParticles and (
-            v:IsA("ParticleEmitter") or v:IsA("Trail") or
-            v:IsA("Beam") or v:IsA("Smoke") or v:IsA("Fire")) then
-            v.Enabled = false
-        end
-    end))
-
-    -- 6) ล็อก Humanoid state ที่ส่ง update ถี่ (ตัวเรา)
-    if P.LockHumanoidStates then
-        local function lockStates()
-            local char = player.Character
-            if not char then return end
-            local hum = char:FindFirstChildOfClass("Humanoid")
-            if not hum then return end
-            pcall(function()
-                hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-                hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-                hum:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding, false)
-                hum:SetStateEnabled(Enum.HumanoidStateType.StrafingNoPhysics, false)
-                hum:SetStateEnabled(Enum.HumanoidStateType.Physics, false)
-            end)
-        end
-        track(player.CharacterAdded:Connect(function()
-            task.wait(0.4); lockStates()
-        end))
-        if player.Character then task.delay(0.5, lockStates) end
-    end
-
-    print(("[%s] 🌐 Ping Optimizer active"):format(SCRIPT_NAME))
+local function taskNew(fn)
+    local t = task.spawn(fn)
+    table.insert(State.Tasks, t)
+    return t
 end
 
-optimizeForPing()
+local function getProfile() return PROFILES[State.Profile] or PROFILES.High end
 
--- ═══════════════════════════════════════════════════════════
--- 🎨 PART 2: CLAY
--- ═══════════════════════════════════════════════════════════
-Lighting.GlobalShadows  = false
-Lighting.Outlines       = false
-Lighting.ShadowSoftness = 0
-for _, v in ipairs(Lighting:GetChildren()) do
-    if v:IsA("PostEffect") then v:Destroy() end
+-- ═══════════════════════════════════════════════════════════════
+-- CLEANUP (ทำครั้งเดียว ตอน reload/destroy)
+-- ═══════════════════════════════════════════════════════════════
+local function cleanup()
+    local stats = State.CleanStats
+
+    -- Tasks
+    for _, t in ipairs(State.Tasks) do
+        pcall(task.cancel, t); stats.Tasks += 1
+    end
+    State.Tasks = {}
+
+    -- Connections
+    State.Maid:Clean(); stats.Conns += 1
+
+    -- GUI
+    for _, g in ipairs(playerGui:GetChildren()) do
+        if g.Name == "FPS_HUD" then g:Destroy(); stats.GUI += 1 end
+    end
+
+    -- PostFX
+    for _, v in ipairs(Lighting:GetChildren()) do
+        if v.Name:sub(1, 5) == "FPSH_" then v:Destroy(); stats.FX += 1 end
+    end
+
+    -- Highlights
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Character then
+            local h = p.Character:FindFirstChild("FPSH_HL")
+            if h then h:Destroy(); stats.HL += 1 end
+        end
+    end
+
+    -- Restore snapshot
+    for k, v in pairs(SNAPSHOT.Lighting) do
+        pcall(function() Lighting[k] = v end)
+    end
+    for k, v in pairs(SNAPSHOT.Workspace) do
+        pcall(function() Workspace[k] = v end)
+    end
+    for k, v in pairs(SNAPSHOT.SoundService) do
+        pcall(function() SoundService[k] = v end)
+    end
+
+    -- Clear tags
+    for _, inst in ipairs(CollectionService:GetTagged(TAG_CLAYED)) do
+        pcall(function() CollectionService:RemoveTag(inst, TAG_CLAYED) end)
+    end
+
+    -- Clear _G
+    _G.__FPS_CLAY_HUD = nil
+
+    print(("[%s] 🧹 Cleaned → Tasks:%d GUI:%d FX:%d HL:%d")
+        :format(SCRIPT_NAME, stats.Tasks, stats.GUI, stats.FX, stats.HL))
 end
 
-local function isProtected(inst)
-    return inst.Name == "__TeamHL" or inst.Name == "__TeamTag"
+-- ═══════════════════════════════════════════════════════════════
+-- HOT-RELOAD
+-- ═══════════════════════════════════════════════════════════════
+script:SetAttribute("Version", SCRIPT_VERSION)
+_G.__FPS_CLAY_HUD = _G.__FPS_CLAY_HUD or {}
+if _G.__FPS_CLAY_HUD.Version and _G.__FPS_CLAY_HUD.Version >= SCRIPT_VERSION then
+    script:Destroy(); return
+end
+if _G.__FPS_CLAY_HUD.Cleanup then pcall(_G.__FPS_CLAY_HUD.Cleanup) end
+_G.__FPS_CLAY_HUD = { Version = SCRIPT_VERSION, Cleanup = cleanup }
+
+State.Maid:Give(script.Destroying:Connect(function()
+    if _G.__FPS_CLAY_HUD and _G.__FPS_CLAY_HUD.Version == SCRIPT_VERSION then
+        cleanup()
+    end
+end))
+
+-- ═══════════════════════════════════════════════════════════════
+-- CLAY CORE (tag-aware)
+-- ═══════════════════════════════════════════════════════════════
+local function clayPart(part)
+    part.Material = getProfile().ClayMat
+    part.Reflectance = 0
+    part.CastShadow = false
+    if part:IsA("MeshPart") then
+        pcall(function() part.TextureID = "" end)
+    end
+    for _, c in ipairs(part:GetChildren()) do
+        if c:IsA("SurfaceAppearance") then c:Destroy() end
+    end
 end
 
 local function clayify(inst)
-    if isProtected(inst) then return end
+    local p = getProfile()
+
     if inst:IsA("BasePart") then
-        inst.Material = CONFIG.CLAY_MATERIAL
-        inst.Reflectance = 0; inst.CastShadow = false
-        if inst:IsA("MeshPart") then pcall(function() inst.TextureID = "" end) end
-        for _, c in ipairs(inst:GetChildren()) do
-            if c:IsA("SurfaceAppearance") then c:Destroy() end
+        if CollectionService:HasTag(inst, TAG_CLAYED) then return end
+        clayPart(inst)
+        CollectionService:AddTag(inst, TAG_CLAYED)
+    elseif inst:IsA("Decal") or inst:IsA("Texture")
+        or inst:IsA("Shirt") or inst:IsA("Pants") or inst:IsA("ShirtGraphic") then
+        inst:Destroy()
+    elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Smoke")
+        or inst:IsA("Fire") or inst:IsA("Sparkles") or inst:IsA("Beam")
+        or inst:IsA("SurfaceAppearance") then
+        if p.KillParticles then inst:Destroy() end
+    elseif inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
+        if p.KillLights then inst:Destroy() end
+    elseif inst:IsA("Sound") then
+        if p.KillSounds then
+            pcall(function() inst.Playing = false; inst.Volume = 0 end)
+            inst:Destroy()
         end
-        return
-    end
-    if inst:IsA("Decal") or inst:IsA("Texture") or inst:IsA("Shirt")
-    or inst:IsA("Pants") or inst:IsA("ShirtGraphic") then
-        inst:Destroy(); return
-    end
-    if inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Smoke")
-    or inst:IsA("Fire") or inst:IsA("Sparkles") or inst:IsA("Beam")
-    or inst:IsA("SurfaceAppearance") then
-        inst:Destroy(); return
-    end
-    if inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
-        inst:Destroy(); return
-    end
-    if inst:IsA("BillboardGui") or inst:IsA("SurfaceGui") then
-        local p = inst.Parent
-        if p and p.Name == "Head" and p.Parent and p.Parent:FindFirstChildOfClass("Humanoid") then
+    elseif inst:IsA("BillboardGui") or inst:IsA("SurfaceGui") then
+        local par = inst.Parent
+        if par and par.Name == "Head" and par.Parent
+            and par.Parent:FindFirstChildOfClass("Humanoid") then
             return
         end
         inst.Enabled = false
     end
 end
 
-local function clayifyContainer(c)
-    for _, i in ipairs(c:GetDescendants()) do clayify(i) end
+-- ═══════════════════════════════════════════════════════════════
+-- BATCH PROCESSOR (Heartbeat, 5ms/frame — ไม่มีสะดุด)
+-- ═══════════════════════════════════════════════════════════════
+local batchQueue = {}
+local batchRunning = false
+local BATCH_BUDGET = 0.005
+
+local function enqueue(inst)
+    if #batchQueue < 5000 then
+        table.insert(batchQueue, inst)
+    end
+    if not batchRunning then
+        batchRunning = true
+        taskNew(function()
+            while #batchQueue > 0 do
+                RunService.Heartbeat:Wait()
+                local t0 = tick()
+                while #batchQueue > 0 and (tick() - t0) < BATCH_BUDGET do
+                    pcall(clayify, table.remove(batchQueue, 1))
+                end
+            end
+            batchRunning = false
+        end)
+    end
 end
 
--- ═══════════════════════════════════════════════════════════
--- 👤 PART 3: CHARACTER CLAY
--- ═══════════════════════════════════════════════════════════
-local function forceClayCharacter(char)
-    local function apply()
-        if not char.Parent then return end
-        for _, v in ipairs(char:GetChildren()) do
-            if v:IsA("Shirt") or v:IsA("Pants") or v:IsA("ShirtGraphic") then v:Destroy() end
+State.Maid:Give(Workspace.DescendantAdded:Connect(enqueue))
+
+-- ═══════════════════════════════════════════════════════════════
+-- INITIAL SWEEP
+-- ═══════════════════════════════════════════════════════════════
+local function sweepWorkspace()
+    taskNew(function()
+        task.wait(1)
+        local count = 0
+        for _, inst in ipairs(Workspace:GetDescendants()) do
+            pcall(clayify, inst)
+            count += 1
+            if count % 200 == 0 then RunService.Heartbeat:Wait() end
         end
-        if CONFIG.REMOVE_ACCESSORIES then
-            for _, v in ipairs(char:GetChildren()) do
-                if v:IsA("Accessory") or v:IsA("Hat") then v:Destroy() end
-            end
+        print(("[%s] 🎨 Swept %d instances"):format(SCRIPT_NAME, count))
+    end)
+end
+
+-- ═══════════════════════════════════════════════════════════════
+-- CHARACTER SYSTEM (Distance LOD)
+-- ═══════════════════════════════════════════════════════════════
+local function getCharDist(char)
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local myChar = player.Character
+    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if not hrp or not myHRP then return math.huge end
+    return (hrp.Position - myHRP.Position).Magnitude
+end
+
+local function processCharacter(char, force)
+    if not force and getCharDist(char) > getProfile().LOD then return end
+
+    for _, v in ipairs(char:GetChildren()) do
+        if v:IsA("Shirt") or v:IsA("Pants") or v:IsA("ShirtGraphic") then
+            v:Destroy()
         end
-        for _, v in ipairs(char:GetDescendants()) do
+    end
+
+    local SKIN = Color3.fromRGB(232, 205, 175)
+    for _, v in ipairs(char:GetDescendants()) do
+        pcall(function()
             if v:IsA("BasePart") then
-                v.Material = CONFIG.CLAY_MATERIAL
-                v.Reflectance = 0; v.CastShadow = false
-                if v:IsA("MeshPart") then pcall(function() v.TextureID = "" end) end
-                for _, c in ipairs(v:GetChildren()) do
-                    if c:IsA("SurfaceAppearance") then c:Destroy() end
+                if not CollectionService:HasTag(v, TAG_CLAYED) then
+                    clayPart(v)
+                    v.Color = SKIN
+                    CollectionService:AddTag(v, TAG_CLAYED)
                 end
-                if CONFIG.UNIFY_CHARACTER_COLOR then v.Color = CONFIG.CLAY_SKIN_COLOR end
             elseif v:IsA("Decal") or v:IsA("Texture") then
                 v:Destroy()
             elseif v:IsA("ParticleEmitter") or v:IsA("Trail") then
-                v:Destroy()
-            end
-        end
-        if CONFIG.UNIFY_CHARACTER_COLOR then
-            local bc = char:FindFirstChildOfClass("BodyColors")
-            if bc then
-                local c = CONFIG.CLAY_SKIN_COLOR
-                pcall(function()
-                    bc.HeadColor3 = c; bc.TorsoColor3 = c
-                    bc.LeftArmColor3 = c; bc.RightArmColor3 = c
-                    bc.LeftLegColor3 = c; bc.RightLegColor3 = c
-                end)
-            end
-        end
-    end
-    apply(); task.wait(0.3); apply(); task.wait(0.5); apply()
-
-    track(char.DescendantAdded:Connect(function(v)
-        task.defer(function()
-            if not v.Parent or isProtected(v) then return end
-            if v:IsA("Shirt") or v:IsA("Pants") or v:IsA("ShirtGraphic") then v:Destroy()
-            elseif v:IsA("SurfaceAppearance") or v:IsA("Decal") or v:IsA("Texture") then v:Destroy()
-            elseif v:IsA("BasePart") then
-                v.Material = CONFIG.CLAY_MATERIAL; v.Reflectance = 0; v.CastShadow = false
-                if v:IsA("MeshPart") then pcall(function() v.TextureID = "" end) end
-                for _, c in ipairs(v:GetChildren()) do
-                    if c:IsA("SurfaceAppearance") then c:Destroy() end
-                end
-                if CONFIG.UNIFY_CHARACTER_COLOR then v.Color = CONFIG.CLAY_SKIN_COLOR end
+                if getProfile().KillParticles then v:Destroy() end
             end
         end)
-    end))
+    end
+
+    local bc = char:FindFirstChildOfClass("BodyColors")
+    if bc then
+        pcall(function()
+            bc.HeadColor3 = SKIN; bc.TorsoColor3 = SKIN
+            bc.LeftArmColor3 = SKIN; bc.RightArmColor3 = SKIN
+            bc.LeftLegColor3 = SKIN; bc.RightLegColor3 = SKIN
+        end)
+    end
 end
 
--- ═══════════════════════════════════════════════════════════
--- 👥 PART 4: TEAM VISIBILITY (Outline only)
--- ═══════════════════════════════════════════════════════════
+local function smoothHitbox(char)
+    local hum  = char:FindFirstChildOfClass("Humanoid")
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not hum then return end
+    pcall(function()
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+    end)
+    for _, v in ipairs(char:GetDescendants()) do
+        if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then
+            v.CanCollide = false
+        end
+    end
+    if root and root:CanSetNetworkOwnership() then
+        pcall(function() root:SetNetworkOwner(player) end)
+    end
+end
+
+local function smoothAnimations(char)
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator"); animator.Parent = hum
+    end
+
+    State.Maid:Give(animator.AnimationPlayed:Connect(function(t)
+        pcall(function() t:AdjustWeight(1, 0.15) end)
+    end))
+
+    taskNew(function()
+        while char.Parent and script.Parent do
+            task.wait(0.5)
+            local ok, tracks = pcall(function() return animator:GetPlayingAnimationTracks() end)
+            if ok then
+                for _, t in ipairs(tracks) do
+                    if t.WeightTarget == 0 and t.WeightCurrent < 0.01 then
+                        pcall(function() t:Stop(0.1) end)
+                    end
+                end
+            end
+        end
+    end)
+end
+
+-- ═══════════════════════════════════════════════════════════════
+-- TEAM SYSTEM (Event-driven, ไม่ poll)
+-- ═══════════════════════════════════════════════════════════════
+local TEAM_STYLES = {
+    A = { Outline = Color3.fromRGB(70, 140, 255), Fill = Color3.fromRGB(120, 190, 255) },
+    B = { Outline = Color3.fromRGB(255, 80, 80),  Fill = Color3.fromRGB(255, 150, 150) },
+    Unknown = { Outline = Color3.fromRGB(180, 180, 180), Fill = Color3.fromRGB(220, 220, 220) },
+}
+
 local function detectTeam(plr)
     if plr.Team and plr.Team.Name ~= "" then return plr.Team.Name end
-    local a = plr:GetAttribute("Team")
-    if a then return tostring(a) end
+    local a = plr:GetAttribute("Team"); if a then return tostring(a) end
     if plr.Character then
         local ca = plr.Character:GetAttribute("Team")
         if ca then return tostring(ca) end
@@ -383,272 +419,197 @@ local function detectTeam(plr)
 end
 
 local function getTeamStyle(t)
-    local T = CONFIG.TEAM
-    if not t then return { Outline = T.Unknown_Outline, Fill = T.Unknown_Fill } end
+    if not t then return TEAM_STYLES.Unknown end
     local n = string.lower(t)
-    if n == "a" or n == "team a" or n:find("blue") or n:find("^team_a") then
-        return { Outline = T.TeamA_Outline, Fill = T.TeamA_Fill }
-    elseif n == "b" or n == "team b" or n:find("red") or n:find("^team_b") then
-        return { Outline = T.TeamB_Outline, Fill = T.TeamB_Fill }
-    end
-    return { Outline = T.Unknown_Outline, Fill = T.Unknown_Fill }
+    if n == "a" or n:find("blue") or n:find("^team_a") then return TEAM_STYLES.A end
+    if n == "b" or n:find("red") or n:find("^team_b")  then return TEAM_STYLES.B end
+    return TEAM_STYLES.Unknown
 end
 
-local function updateTeamVisuals(plr)
-    if not CONFIG.TEAM_ENABLED then return end
-    local char = plr.Character
-    if not char then return end
+local function updateTeamVisual(plr)
+    if plr == player then return end
+    local char = plr.Character; if not char then return end
 
-    local style = getTeamStyle(detectTeam(plr))
-
-    local old = char:FindFirstChild("__TeamHL")
+    -- Always remove old highlight first
+    local old = char:FindFirstChild("FPSH_HL")
     if old then old:Destroy() end
 
-    if CONFIG.TEAM.ShowOutline then
-        local h = Instance.new("Highlight")
-        h.Name = "__TeamHL"
-        h.FillColor = style.Fill
-        h.OutlineColor = style.Outline
-        h.FillTransparency = CONFIG.TEAM.FillTransparency
-        h.OutlineTransparency = 0
-        h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        h.Adornee = char
-        h.Parent = char
-    end
-    -- ShowNameTag ปิดอยู่ → ไม่สร้าง BillboardGui
+    if not State.TeamEnabled then return end
+
+    local style = getTeamStyle(detectTeam(plr))
+    local h = Instance.new("Highlight")
+    h.Name = "FPSH_HL"
+    h.FillColor = style.Fill
+    h.OutlineColor = style.Outline
+    h.FillTransparency = 0.65
+    h.OutlineTransparency = 0
+    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    h.Adornee = char
+    h.Parent = char
 end
 
 local function watchTeam(plr)
     if plr == player then return end
-    if plr.Character then updateTeamVisuals(plr) end
-    track(plr.CharacterAdded:Connect(function()
-        task.wait(0.6); updateTeamVisuals(plr)
+    if plr.Character then updateTeamVisual(plr) end
+    State.Maid:Give(plr.CharacterAdded:Connect(function()
+        task.wait(0.6); updateTeamVisual(plr)
     end))
-end
-for _, plr in ipairs(Players:GetPlayers()) do watchTeam(plr) end
-track(Players.PlayerAdded:Connect(watchTeam))
-
-task.spawn(function()
-    while script.Parent do
-        task.wait(2)
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= player and plr.Character then updateTeamVisuals(plr) end
-        end
-    end
-end)
-
--- ═══════════════════════════════════════════════════════════
--- 🎯 PART 5: SMOOTH HITBOX
--- ═══════════════════════════════════════════════════════════
-local function smoothHitbox(char)
-    if not CONFIG.HITBOX_ENABLED then return end
-    local hum  = char:FindFirstChildOfClass("Humanoid")
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if not hum then return end
-
-    if CONFIG.HITBOX.DisableTripState then
-        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false) end)
-    end
-    if CONFIG.HITBOX.DisableRagdollState then
-        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false) end)
-    end
-    if CONFIG.HITBOX.DisableLimbCollision then
-        for _, v in ipairs(char:GetDescendants()) do
-            if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then
-                v.CanCollide = false
-            end
-        end
-    end
-    if root and CONFIG.HITBOX.NetworkOwner then
-        if root:CanSetNetworkOwnership() then
-            pcall(function() root:SetNetworkOwner(player) end)
-        end
-    end
-end
-
-track(player.CharacterAdded:Connect(function(c)
-    task.wait(0.3); smoothHitbox(c)
-end))
-if player.Character then smoothHitbox(player.Character) end
-
--- ═══════════════════════════════════════════════════════════
--- 🎬 PART 6: SMOOTH ANIMATION
--- ═══════════════════════════════════════════════════════════
-local function smoothAnimations(char)
-    if not CONFIG.ANIM_ENABLED then return end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    local animator = hum:FindFirstChildOfClass("Animator")
-    if not animator then
-        animator = Instance.new("Animator"); animator.Parent = hum
-    end
-
-    track(animator.AnimationPlayed:Connect(function(trackAnim)
-        if CONFIG.ANIM.SmoothWeight then
-            pcall(function() trackAnim:AdjustWeight(1, CONFIG.ANIM.WeightTransition) end)
+    State.Maid:Give(plr.Changed:Connect(function(prop)
+        if prop == "Team" or prop == "TeamColor" then
+            updateTeamVisual(plr)
         end
     end))
-
-    if CONFIG.ANIM.KillStuckTracks then
-        task.spawn(function()
-            while char.Parent and script.Parent do
-                task.wait(CONFIG.ANIM.StuckCheckInterval)
-                local ok, tracks = pcall(function() return animator:GetPlayingAnimationTracks() end)
-                if ok then
-                    for _, t in ipairs(tracks) do
-                        if t.WeightTarget == 0 and t.WeightCurrent < 0.01 then
-                            pcall(function() t:Stop(0.1) end)
-                        end
-                    end
-                end
-            end
-        end)
-    end
+    State.Maid:Give(plr:GetAttributeChangedSignal("Team"):Connect(function()
+        updateTeamVisual(plr)
+    end))
 end
 
-track(player.CharacterAdded:Connect(function(c)
-    task.wait(0.3); smoothAnimations(c)
-end))
-if player.Character then smoothAnimations(player.Character) end
-
--- ═══════════════════════════════════════════════════════════
--- 👤 PART 7: CHARACTER WATCHER
--- ═══════════════════════════════════════════════════════════
+-- ═══════════════════════════════════════════════════════════════
+-- PLAYER WATCHER
+-- ═══════════════════════════════════════════════════════════════
 local function watchPlayer(plr)
-    if plr.Character then forceClayCharacter(plr.Character) end
-    track(plr.CharacterAdded:Connect(function(c) forceClayCharacter(c) end))
-end
-for _, plr in ipairs(Players:GetPlayers()) do watchPlayer(plr) end
-track(Players.PlayerAdded:Connect(watchPlayer))
-
--- ═══════════════════════════════════════════════════════════
--- 🌍 PART 8: TERRAIN
--- ═══════════════════════════════════════════════════════════
-if CONFIG.OPTIMIZE_TERRAIN then
-    local terrain = Workspace:FindFirstChildOfClass("Terrain")
-    if terrain then
-        terrain.WaterWaveSize = 0; terrain.WaterWaveSpeed = 0
-        terrain.WaterReflectance = 0; terrain.WaterTransparency = 0.95
-        pcall(function() terrain.Decoration = false end)
+    local function onChar(char)
+        task.wait(0.3)
+        processCharacter(char, plr == player)
+        if plr == player then
+            smoothHitbox(char)
+            smoothAnimations(char)
+        end
+        if plr ~= player then updateTeamVisual(plr) end
     end
+    if plr.Character then taskNew(function() onChar(plr.Character) end) end
+    State.Maid:Give(plr.CharacterAdded:Connect(function(c)
+        taskNew(function() onChar(c) end)
+    end))
 end
 
--- ═══════════════════════════════════════════════════════════
--- 🚀 PART 9: RUN CLAY
--- ═══════════════════════════════════════════════════════════
-task.spawn(function()
-    task.wait(1.5)
-    clayifyContainer(Workspace)
-    print(("[%s] 🎨 Workspace clayified"):format(SCRIPT_NAME))
-end)
-
-track(Workspace.DescendantAdded:Connect(function(inst)
-    task.defer(function() clayify(inst) end)
+for _, plr in ipairs(Players:GetPlayers()) do
+    watchPlayer(plr); watchTeam(plr)
+end
+State.Maid:Give(Players.PlayerAdded:Connect(function(p)
+    watchPlayer(p); watchTeam(p)
 end))
 
-task.spawn(function()
-    while script.Parent do
-        task.wait(8)
-        clayifyContainer(Workspace)
-    end
+-- ═══════════════════════════════════════════════════════════════
+-- PING OPTIMIZER
+-- ═══════════════════════════════════════════════════════════════
+pcall(function()
+    SoundService.RespectFilteringEnabled = true
+    SoundService.DopplerScale = 0
+    SoundService.DistanceFactor = 3.33
+end)
+pcall(function()
+    Workspace.ClientAnimatorThrottling = Enum.ClientAnimatorThrottlingMode.Optimized
 end)
 
--- ═══════════════════════════════════════════════════════════
--- 🎭 PART 10: CLAY LOOK
--- ═══════════════════════════════════════════════════════════
+-- ═══════════════════════════════════════════════════════════════
+-- CLAY LOOK (PostFX)
+-- ═══════════════════════════════════════════════════════════════
 local function applyClayLook()
-    if not CONFIG.CLAY_LOOK_ENABLED then return end
-    local C = CONFIG.CLAY_LOOK
-
     for _, v in ipairs(Lighting:GetChildren()) do
-        if string.sub(v.Name, 1, 13) == "FPS_HUD_Clay_" then v:Destroy() end
+        if v.Name:sub(1, 5) == "FPSH_" then v:Destroy() end
     end
+
+    local p = getProfile()
+    Lighting.GlobalShadows = false
+    Lighting.Outlines = false
+    Lighting.ShadowSoftness = 0
+    Lighting.Ambient = Color3.fromRGB(105, 98, 90)
+    Lighting.OutdoorAmbient = Color3.fromRGB(165, 150, 135)
+    Lighting.Brightness = 2.8
+    Lighting.ClockTime = 14.0
+    Lighting.FogColor = Color3.fromRGB(235, 225, 215)
+    Lighting.FogStart = 200
+    Lighting.FogEnd = 1500
 
     local cc = Instance.new("ColorCorrectionEffect")
-    cc.Name = "FPS_HUD_Clay_CC"
-    cc.Saturation = C.Saturation; cc.Contrast = C.Contrast
-    cc.Brightness = C.ColorBright; cc.TintColor = C.TintColor
+    cc.Name = "FPSH_CC"
+    cc.Saturation = p.Saturation
+    cc.Contrast = -0.08
+    cc.Brightness = 0.02
+    cc.TintColor = Color3.fromRGB(255, 245, 235)
     cc.Parent = Lighting
 
-    local bl = Instance.new("BloomEffect")
-    bl.Name = "FPS_HUD_Clay_Bloom"
-    bl.Intensity = C.BloomIntensity; bl.Size = C.BloomSize; bl.Threshold = C.BloomThreshold
-    bl.Parent = Lighting
+    if p.Bloom > 0 then
+        local bl = Instance.new("BloomEffect")
+        bl.Name = "FPSH_Bloom"
+        bl.Intensity = p.Bloom
+        bl.Size = 28
+        bl.Threshold = 1.0
+        bl.Parent = Lighting
+    end
 
-    if C.DOF_Enabled then
+    if p.DOF then
         local dof = Instance.new("DepthOfFieldEffect")
-        dof.Name = "FPS_HUD_Clay_DOF"
-        dof.FarIntensity = C.DOF_FarIntensity
-        dof.FocusDistance = C.DOF_FocusDistance
-        dof.InFocusRadius = C.DOF_InFocusRadius
-        dof.NearIntensity = C.DOF_NearIntensity
+        dof.Name = "FPSH_DOF"
+        dof.FarIntensity = p.DOFFar
+        dof.FocusDistance = 35
+        dof.InFocusRadius = 12
+        dof.NearIntensity = 0
         dof.Parent = Lighting
     end
-
-    Lighting.Ambient = C.Ambient
-    Lighting.OutdoorAmbient = C.OutdoorAmbient
-    Lighting.Brightness = C.LightBrightness
-    Lighting.ClockTime = C.ClockTime
-    Lighting.EnvironmentDiffuseScale = C.EnvironmentDiffuseScale
-    Lighting.EnvironmentSpecularScale = C.EnvironmentSpecularScale
-    Lighting.GlobalShadows = false
-    Lighting.ShadowSoftness = 0
-
-    if C.FogEnabled then
-        Lighting.FogColor = C.FogColor
-        Lighting.FogStart = C.FogStart
-        Lighting.FogEnd = C.FogEnd
-    end
-
-    for _, sky in ipairs(Lighting:GetChildren()) do
-        if sky:IsA("Sky") then
-            pcall(function()
-                if C.HideCelestialBodies then sky.CelestialBodiesShown = false end
-                if C.HideStars then sky.StarCount = 0 end
-            end)
-        end
-    end
-
-    for _, atm in ipairs(Lighting:GetChildren()) do
-        if atm:IsA("Atmosphere") then
-            pcall(function()
-                atm.Density = C.AtmosDensity; atm.Haze = C.AtmosHaze
-                atm.Glare = C.AtmosGlare; atm.Offset = C.AtmosOffset
-                atm.Color = C.FogColor; atm.Decay = C.AtmosDecay
-            end)
-        end
-    end
-    print(("[%s] 🎭 Clay Look applied"):format(SCRIPT_NAME))
 end
-applyClayLook()
 
--- ═══════════════════════════════════════════════════════════
--- 📊 PART 11: FPS HUD + PING DISPLAY (กรอง)
--- ═══════════════════════════════════════════════════════════
+-- ═══════════════════════════════════════════════════════════════
+-- QUALITY SWITCHER
+-- ═══════════════════════════════════════════════════════════════
+local function switchProfile(name)
+    if not PROFILES[name] then return end
+    State.Profile = name
+    applyClayLook()
+    sweepWorkspace() -- re-apply clay with new profile
+    print(("[%s] 🎚️ Profile → %s"):format(SCRIPT_NAME, name))
+end
+
+local function cycleProfile()
+    local idx = table.find(PROFILE_ORDER, State.Profile) or 1
+    local nextIdx = idx + 1
+    if nextIdx > #PROFILE_ORDER then nextIdx = 1 end
+    switchProfile(PROFILE_ORDER[nextIdx])
+end
+
+-- ═══════════════════════════════════════════════════════════════
+-- HUD
+-- ═══════════════════════════════════════════════════════════════
+local HUD_W, HUD_H = 170, 90
+local COLORS = {
+    Excellent = Color3.fromRGB(0, 255, 140),
+    Good      = Color3.fromRGB(255, 210, 60),
+    Bad       = Color3.fromRGB(255, 70, 70),
+}
+
 local gui = Instance.new("ScreenGui")
-gui.Name = "FPS_HUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; gui.DisplayOrder = 999
+gui.Name = "FPS_HUD"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 999
 gui.Parent = playerGui
 
 local main = Instance.new("Frame")
-main.Name = "Main"
-main.Size = UDim2.new(0, CONFIG.HUD_WIDTH, 0, CONFIG.HUD_HEIGHT)
-main.Position = CONFIG.HUD_POSITION
+main.Size = UDim2.new(0, HUD_W, 0, HUD_H)
+main.Position = UDim2.new(1, -20, 0, 20)
 main.AnchorPoint = Vector2.new(1, 0)
 main.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
 main.BackgroundTransparency = 0.35
 main.BorderSizePixel = 0
 main.Parent = gui
 
-local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 14); corner.Parent = main
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 14)
+corner.Parent = main
+
 local stroke = Instance.new("UIStroke")
-stroke.Thickness = 1.2; stroke.Color = Color3.fromRGB(255,255,255); stroke.Transparency = 0.75
+stroke.Thickness = 1.2
+stroke.Color = Color3.fromRGB(255, 255, 255)
+stroke.Transparency = 0.75
 stroke.Parent = main
 
-local grad = Instance.new("UIGradient"); grad.Rotation = 45
+local grad = Instance.new("UIGradient")
+grad.Rotation = 45
 grad.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(40,40,55)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(15,15,22)),
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(40, 40, 55)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 15, 22)),
 })
 grad.Transparency = NumberSequence.new({
     NumberSequenceKeypoint.new(0, 0.2),
@@ -657,196 +618,258 @@ grad.Transparency = NumberSequence.new({
 grad.Parent = main
 
 local glow = Instance.new("UIStroke")
-glow.Thickness = 3; glow.Color = CONFIG.COLORS.Excellent
-glow.Transparency = 0.92; glow.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+glow.Thickness = 3
+glow.Color = COLORS.Excellent
+glow.Transparency = 0.92
+glow.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 glow.Parent = main
 
 local pad = Instance.new("UIPadding")
-pad.PaddingLeft = UDim.new(0,12); pad.PaddingRight = UDim.new(0,12)
-pad.PaddingTop = UDim.new(0,8); pad.PaddingBottom = UDim.new(0,8)
+pad.PaddingLeft = UDim.new(0, 12)
+pad.PaddingRight = UDim.new(0, 12)
+pad.PaddingTop = UDim.new(0, 8)
+pad.PaddingBottom = UDim.new(0, 8)
 pad.Parent = main
 
-local labelTitle = Instance.new("TextLabel")
-labelTitle.Size = UDim2.new(0, 40, 0, 14); labelTitle.BackgroundTransparency = 1
-labelTitle.Text = "FPS"; labelTitle.Font = Enum.Font.GothamBold
-labelTitle.TextSize = 12; labelTitle.TextColor3 = Color3.fromRGB(180,180,200)
-labelTitle.TextXAlignment = Enum.TextXAlignment.Left
-labelTitle.Parent = main
+-- Row 1: labels
+local lblFPS = Instance.new("TextLabel")
+lblFPS.Size = UDim2.new(0, 50, 0, 14); lblFPS.BackgroundTransparency = 1
+lblFPS.Text = "FPS"; lblFPS.Font = Enum.Font.GothamBold; lblFPS.TextSize = 12
+lblFPS.TextColor3 = Color3.fromRGB(180, 180, 200)
+lblFPS.TextXAlignment = Enum.TextXAlignment.Left
+lblFPS.Parent = main
 
-local labelPingTitle = Instance.new("TextLabel")
-labelPingTitle.Size = UDim2.new(0, 40, 0, 14); labelPingTitle.Position = UDim2.new(1,-40,0,0)
-labelPingTitle.BackgroundTransparency = 1; labelPingTitle.Text = "PING"
-labelPingTitle.Font = Enum.Font.GothamBold; labelPingTitle.TextSize = 10
-labelPingTitle.TextColor3 = Color3.fromRGB(150,150,170)
-labelPingTitle.TextXAlignment = Enum.TextXAlignment.Right
-labelPingTitle.Visible = CONFIG.HUD_SHOW_PING
-labelPingTitle.Parent = main
+local lblPing = Instance.new("TextLabel")
+lblPing.Size = UDim2.new(0, 60, 0, 14); lblPing.Position = UDim2.new(1, -60, 0, 0)
+lblPing.BackgroundTransparency = 1
+lblPing.Text = "PING"; lblPing.Font = Enum.Font.GothamBold; lblPing.TextSize = 10
+lblPing.TextColor3 = Color3.fromRGB(150, 150, 170)
+lblPing.TextXAlignment = Enum.TextXAlignment.Right
+lblPing.Parent = main
 
-local labelFPS = Instance.new("TextLabel")
-labelFPS.Size = UDim2.new(0, 80, 0, 32); labelFPS.Position = UDim2.new(0,0,0,12)
-labelFPS.BackgroundTransparency = 1; labelFPS.Text = "0"
-labelFPS.Font = Enum.Font.GothamBlack; labelFPS.TextSize = 30
-labelFPS.TextColor3 = CONFIG.COLORS.Excellent
-labelFPS.TextXAlignment = Enum.TextXAlignment.Left
-labelFPS.Parent = main
+-- Row 2: values
+local valFPS = Instance.new("TextLabel")
+valFPS.Size = UDim2.new(0, 80, 0, 32); valFPS.Position = UDim2.new(0, 0, 0, 12)
+valFPS.BackgroundTransparency = 1; valFPS.Text = "0"
+valFPS.Font = Enum.Font.GothamBlack; valFPS.TextSize = 30
+valFPS.TextColor3 = COLORS.Excellent
+valFPS.TextXAlignment = Enum.TextXAlignment.Left
+valFPS.Parent = main
 
 local fpsGlow = Instance.new("UIStroke")
-fpsGlow.Thickness = 1.5; fpsGlow.Color = CONFIG.COLORS.Excellent
-fpsGlow.Transparency = 0.6; fpsGlow.Parent = labelFPS
+fpsGlow.Thickness = 1.5; fpsGlow.Color = COLORS.Excellent
+fpsGlow.Transparency = 0.6; fpsGlow.Parent = valFPS
 
-local labelPing = Instance.new("TextLabel")
-labelPing.Size = UDim2.new(0, 80, 0, 24); labelPing.Position = UDim2.new(1,0,0,18)
-labelPing.AnchorPoint = Vector2.new(1,0); labelPing.BackgroundTransparency = 1
-labelPing.Text = "--"; labelPing.Font = Enum.Font.GothamBold; labelPing.TextSize = 18
-labelPing.TextColor3 = Color3.fromRGB(220,220,240)
-labelPing.TextXAlignment = Enum.TextXAlignment.Right
-labelPing.Visible = CONFIG.HUD_SHOW_PING; labelPing.Parent = main
+local valPing = Instance.new("TextLabel")
+valPing.Size = UDim2.new(0, 80, 0, 20); valPing.Position = UDim2.new(1, 0, 0, 16)
+valPing.AnchorPoint = Vector2.new(1, 0); valPing.BackgroundTransparency = 1
+valPing.Text = "--"; valPing.Font = Enum.Font.GothamBold; valPing.TextSize = 16
+valPing.TextColor3 = Color3.fromRGB(220, 220, 240)
+valPing.TextXAlignment = Enum.TextXAlignment.Right
+valPing.Parent = main
 
+-- Row 3: extra info (profile / entities)
+local valExtra = Instance.new("TextLabel")
+valExtra.Size = UDim2.new(1, 0, 0, 12); valExtra.Position = UDim2.new(0, 0, 0, 46)
+valExtra.BackgroundTransparency = 1
+valExtra.Text = "—"
+valExtra.Font = Enum.Font.GothamBold; valExtra.TextSize = 10
+valExtra.TextColor3 = Color3.fromRGB(160, 160, 180)
+valExtra.TextXAlignment = Enum.TextXAlignment.Left
+valExtra.Parent = main
+
+-- Row 4: graph
 local graphFrame = Instance.new("Frame")
-graphFrame.Size = UDim2.new(1,0,0,12); graphFrame.Position = UDim2.new(0,0,1,-12)
-graphFrame.BackgroundTransparency = 1; graphFrame.Visible = CONFIG.HUD_SHOW_GRAPH
-graphFrame.Parent = main
+graphFrame.Size = UDim2.new(1, 0, 0, 12); graphFrame.Position = UDim2.new(0, 0, 1, -12)
+graphFrame.BackgroundTransparency = 1; graphFrame.Parent = main
 
-local graphLayout = Instance.new("UIListLayout")
-graphLayout.FillDirection = Enum.FillDirection.Horizontal
-graphLayout.Padding = UDim.new(0,2); graphLayout.SortOrder = Enum.SortOrder.LayoutOrder
-graphLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
-graphLayout.Parent = graphFrame
+local layout = Instance.new("UIListLayout")
+layout.FillDirection = Enum.FillDirection.Horizontal
+layout.Padding = UDim.new(0, 2)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+layout.Parent = graphFrame
 
+local BARS = 22
 local bars = {}
-for i = 1, CONFIG.HUD_GRAPH_BARS do
+for i = 1, BARS do
     local bar = Instance.new("Frame")
     bar.Size = UDim2.new(0, 3, 0, 2)
-    bar.BackgroundColor3 = CONFIG.COLORS.Excellent
-    bar.BorderSizePixel = 0; bar.LayoutOrder = i; bar.Parent = graphFrame
-    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(1,0); bc.Parent = bar
+    bar.BackgroundColor3 = COLORS.Excellent
+    bar.BorderSizePixel = 0
+    bar.LayoutOrder = i
+    bar.Parent = graphFrame
+    local bc = Instance.new("UICorner")
+    bc.CornerRadius = UDim.new(1, 0)
+    bc.Parent = bar
     bars[i] = bar
 end
 
 local function updateBarWidths()
-    local totalPad = (CONFIG.HUD_GRAPH_BARS - 1) * 2
-    local w = math.floor((main.AbsoluteSize.X - 24 - totalPad) / CONFIG.HUD_GRAPH_BARS)
+    local totalPad = (BARS - 1) * 2
+    local w = math.floor((main.AbsoluteSize.X - 24 - totalPad) / BARS)
     for _, b in ipairs(bars) do
         b.Size = UDim2.new(0, math.max(w, 2), 0, b.Size.Y.Offset)
     end
 end
 updateBarWidths()
-track(main:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateBarWidths))
+State.Maid:Give(main:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateBarWidths))
 
-local frames = 0; local lastTime = tick()
-track(RunService.RenderStepped:Connect(function() frames += 1 end))
+-- ═══════════════════════════════════════════════════════════════
+-- HUD UPDATE LOOP
+-- ═══════════════════════════════════════════════════════════════
+local frames = 0
+local lastT = tick()
+State.Maid:Give(RunService.RenderStepped:Connect(function() frames += 1 end))
 
--- ---------- Ping smoothing ----------
-local pingHistory = {}
-local function recordPing(p)
-    table.insert(pingHistory, p)
-    while #pingHistory > CONFIG.PING.PingSamples do
-        table.remove(pingHistory, 1)
-    end
+local function getColor(fps)
+    if fps >= 50 then return COLORS.Excellent end
+    if fps >= 30 then return COLORS.Good end
+    return COLORS.Bad
 end
 
 local function getRawPing()
-    local ok, val = pcall(function()
+    local ok, v = pcall(function()
         return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
     end)
-    return ok and math.floor(val) or nil
+    return ok and math.floor(v) or nil
 end
 
 local function getSmoothedPing()
-    if #pingHistory == 0 then return nil end
-    if not CONFIG.PING.SmoothPingDisplay then
-        return pingHistory[#pingHistory]
-    end
-    local sorted = table.clone(pingHistory)
+    if #State.PingSamples == 0 then return nil, nil, nil end
+    local sorted = table.clone(State.PingSamples)
     table.sort(sorted)
-    -- ตัด spike 30% บนทิ้ง
-    local keepN = math.max(1, math.floor(#sorted * CONFIG.PING.PingFilterRatio))
+    local keepN = math.max(1, math.floor(#sorted * 0.7))
     local sum = 0
     for i = 1, keepN do sum += sorted[i] end
-    return math.floor(sum / keepN)
+    local avg = math.floor(sum / keepN)
+    local mn = sorted[1]
+    local mx = sorted[#sorted]
+    return avg, mn, mx
 end
 
-local function getColor(fps)
-    if fps >= CONFIG.THRESHOLDS.Excellent then return CONFIG.COLORS.Excellent
-    elseif fps >= CONFIG.THRESHOLDS.Good then return CONFIG.COLORS.Good
-    else return CONFIG.COLORS.Bad end
-end
+local lastColor = COLORS.Excellent
+local hudUpdate = 0
 
-local fpsHistory = {}; local lastColor = CONFIG.COLORS.Excellent
+taskNew(function()
+    while gui.Parent do
+        local now = tick()
+        local elapsed = now - lastT
+        local fps = frames / elapsed
+        frames = 0; lastT = now
 
-local function updateUI(fps, ping)
-    labelFPS.Text = tostring(math.floor(fps + 0.5))
-    local newColor = getColor(fps)
-    if newColor ~= lastColor then
-        lastColor = newColor
-        TweenService:Create(labelFPS, TweenInfo.new(0.4), { TextColor3 = newColor }):Play()
-        TweenService:Create(fpsGlow, TweenInfo.new(0.4), { Color = newColor }):Play()
-        TweenService:Create(glow, TweenInfo.new(0.4), { Color = newColor }):Play()
-    end
-    if CONFIG.HUD_SHOW_PING and ping then
-        labelPing.Text = ping .. "ms"
-        local pc
-        if ping < 60 then pc = CONFIG.COLORS.Excellent
-        elseif ping < 120 then pc = CONFIG.COLORS.Good
-        else pc = CONFIG.COLORS.Bad end
-        labelPing.TextColor3 = pc
-    end
-    if CONFIG.HUD_SHOW_GRAPH then
-        table.insert(fpsHistory, fps)
-        while #fpsHistory > CONFIG.HUD_GRAPH_BARS do table.remove(fpsHistory, 1) end
+        -- Smooth FPS (avg 4 samples)
+        table.insert(State.FpsSamples, fps)
+        if #State.FpsSamples > 4 then table.remove(State.FpsSamples, 1) end
+        local avgFPS = 0
+        for _, v in ipairs(State.FpsSamples) do avgFPS += v end
+        avgFPS /= #State.FpsSamples
+
+        -- Ping
+        local raw = getRawPing()
+        if raw then
+            table.insert(State.PingSamples, raw)
+            if #State.PingSamples > 12 then table.remove(State.PingSamples, 1) end
+        end
+        local ping, pmin, pmax = getSmoothedPing()
+
+        -- Update FPS
+        valFPS.Text = tostring(math.floor(avgFPS + 0.5))
+        local c = getColor(avgFPS)
+        if c ~= lastColor then
+            lastColor = c
+            TweenService:Create(valFPS, TweenInfo.new(0.4), { TextColor3 = c }):Play()
+            TweenService:Create(fpsGlow, TweenInfo.new(0.4), { Color = c }):Play()
+            TweenService:Create(glow, TweenInfo.new(0.4), { Color = c }):Play()
+        end
+
+        -- Update Ping
+        if ping then
+            valPing.Text = ("%d/%d/%d"):format(pmin or 0, ping, pmax or 0)
+            valPing.TextColor3 = ping < 60 and COLORS.Excellent
+                or (ping < 120 and COLORS.Good or COLORS.Bad)
+        end
+
+        -- Update extra
+        local entityCount = #CollectionService:GetTagged(TAG_CLAYED)
+        valExtra.Text = ("🎚️ %s%s | 🧱 %d"):format(
+            State.Profile, State.AutoQuality and " (Auto)" or "", entityCount)
+
+        -- Update graph
+        table.insert(State.FpsSamples, avgFPS) -- reuse for graph below
+        local shown = {}
+        for i = math.max(1, #State.FpsSamples - BARS + 1), #State.FpsSamples do
+            table.insert(shown, State.FpsSamples[i])
+        end
         for i, bar in ipairs(bars) do
-            local val = fpsHistory[i] or 0
-            local h = math.clamp(math.floor((val / 120) * 12), 2, 12)
+            local v = shown[i] or 0
+            local h = math.clamp(math.floor((v / 120) * 12), 2, 12)
             TweenService:Create(bar, TweenInfo.new(0.25), {
                 Size = UDim2.new(0, bar.Size.X.Offset, 0, h),
-                BackgroundColor3 = getColor(val),
+                BackgroundColor3 = getColor(v),
             }):Play()
         end
-    end
-end
 
-task.spawn(function()
-    local lastFPS = 0
-    local idleCount = 0
-    while gui.Parent do
-        local now = tick(); local elapsed = now - lastTime
-        local fps = frames / elapsed
-        frames = 0; lastTime = now
-
-        local raw = getRawPing()
-        if raw then recordPing(raw) end
-        local smooth = getSmoothedPing()
-
-        updateUI(fps, smooth)
-
-        -- Slow HUD when idle
-        local interval = CONFIG.HUD_UPDATE_INTERVAL
-        if CONFIG.PING.SlowHUDWhenIdle then
-            if math.abs(fps - lastFPS) < 1 then
-                idleCount += 1
-                if idleCount > 4 then interval = CONFIG.PING.IdleUpdateInterval end
-            else
-                idleCount = 0
+        -- Auto quality check
+        if State.AutoQuality then
+            if avgFPS < 25 and State.Profile ~= "Boost" then
+                local idx = table.find(PROFILE_ORDER, State.Profile) or 2
+                if idx < #PROFILE_ORDER then
+                    switchProfile(PROFILE_ORDER[idx + 1])
+                end
+            elseif avgFPS > 55 and State.Profile ~= "High" and State.Profile ~= "Ultra" then
+                local idx = table.find(PROFILE_ORDER, State.Profile) or 3
+                if idx > 1 then
+                    switchProfile(PROFILE_ORDER[idx - 1])
+                end
             end
         end
-        lastFPS = fps
-        task.wait(interval)
+
+        hudUpdate += 1
+        task.wait(0.5)
     end
 end)
 
-if CONFIG.HUD_ANIMATE_ENTRANCE then
-    main.Position = UDim2.new(1, 200, 0, 20)
-    main.BackgroundTransparency = 1
-    TweenService:Create(main, TweenInfo.new(0.6, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-        Position = CONFIG.HUD_POSITION,
-        BackgroundTransparency = 0.35,
-    }):Play()
-end
+-- ═══════════════════════════════════════════════════════════════
+-- KEYBINDS
+-- ═══════════════════════════════════════════════════════════════
+State.Maid:Give(UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.F1 then
+        State.HudVisible = not State.HudVisible
+        gui.Enabled = State.HudVisible
+    elseif input.KeyCode == Enum.KeyCode.F2 then
+        State.TeamEnabled = not State.TeamEnabled
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player then updateTeamVisual(p) end
+        end
+        print(("[%s] 👥 Team: %s"):format(SCRIPT_NAME, State.TeamEnabled and "ON" or "OFF"))
+    elseif input.KeyCode == Enum.KeyCode.F3 then
+        cycleProfile()
+    elseif input.KeyCode == Enum.KeyCode.F4 then
+        State.AutoQuality = not State.AutoQuality
+        print(("[%s] 🔄 Auto Quality: %s"):format(SCRIPT_NAME, State.AutoQuality and "ON" or "OFF"))
+    end
+end))
 
--- ═══════════════════════════════════════════════════════════
--- 👀 HOT-RELOAD WATCHER
--- ═══════════════════════════════════════════════════════════
-task.spawn(function()
+-- ═══════════════════════════════════════════════════════════════
+-- BOOTSTRAP
+-- ═══════════════════════════════════════════════════════════════
+applyClayLook()
+sweepWorkspace()
+
+-- Repaint clay periodically (tag-aware so it's cheap)
+taskNew(function()
+    while script.Parent do
+        task.wait(getProfile().SweepInterval)
+        sweepWorkspace()
+    end
+end)
+
+-- ═══════════════════════════════════════════════════════════════
+-- HOT-RELOAD WATCHER
+-- ═══════════════════════════════════════════════════════════════
+taskNew(function()
     while script.Parent do
         task.wait(3)
         local parent = script.Parent
@@ -856,8 +879,9 @@ task.spawn(function()
                 local v = tonumber(obj:GetAttribute("Version")) or 0
                 if v > SCRIPT_VERSION then
                     print(("[%s] 🆕 v%s detected! Reloading..."):format(SCRIPT_NAME, v))
-                    cleanup(); State.Version = nil
-                    task.wait(0.5); script:Destroy()
+                    cleanup()
+                    task.wait(0.3)
+                    script:Destroy()
                     return
                 end
             end
@@ -865,9 +889,8 @@ task.spawn(function()
     end
 end)
 
--- ═══════════════════════════════════════════════════════════
-print(("[%s] ✅ v%s loaded — TEAM:%s PING-OPT:%s")
-    :format(SCRIPT_NAME, SCRIPT_VERSION,
-        CONFIG.TEAM_ENABLED and "ON(outline)" or "OFF",
-        CONFIG.PING_ENABLED and "ON" or "OFF"))
--- ═══════════════════════════════════════════════════════════
+-- ═══════════════════════════════════════════════════════════════
+print(("[%s] ✅ v%s loaded — Profile: %s | Auto: %s")
+    :format(SCRIPT_NAME, SCRIPT_VERSION, State.Profile, State.AutoQuality and "ON" or "OFF"))
+print(("[%s] 💡 F1=HUD F2=Team F3=Profile F4=Auto | _G.__FPS_CLAY_HUD"))
+-- ═══════════════════════════════════════════════════════════════
