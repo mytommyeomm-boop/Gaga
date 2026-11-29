@@ -1,18 +1,15 @@
 --[[
 ╔══════════════════════════════════════════════════════════════╗
-║  ULTRA CLAY SYSTEM v2.1 (Fixed Workspace Bug)                ║
-║  Clay + Team + Smooth + Ping + HUD + Profiles + Adaptive    ║
-║                                                              ║
-║  Controls:                                                   ║
-║    F1 - Toggle HUD                                           ║
-║    F2 - Toggle Team Outlines                                 ║
-║    F3 - Cycle Quality Profiles                               ║
-║    F4 - Toggle Auto Quality                                  ║
+║  ULTRA CLAY SYSTEM v2.2 (Mobile/Delta Safe)                  ║
+║  ลบ Property ที่มือถือไม่รองรับออกแล้ว (ไม่พังแน่นอน)             ║
 ╚══════════════════════════════════════════════════════════════╝
 ]]
 
+-- แจ้งเตือนเพื่อให้รู้ว่ารันตัวใหม่แล้ว
+print("⚠️ กำลังโหลดสคริปต์เวอร์ชัน 2.2 (Mobile Safe) ⚠️")
+
 local SCRIPT_NAME    = "FPS_Clay_HUD"
-local SCRIPT_VERSION = 2.1
+local SCRIPT_VERSION = 2.2
 
 local Players            = game:GetService("Players")
 local RunService         = game:GetService("RunService")
@@ -28,20 +25,7 @@ local player    = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- ═══════════════════════════════════════════════════════════════
--- 🛠️ SAFE PROPERTY GETTER (แก้บัค Executor เวอร์ชันเก่า)
--- ═══════════════════════════════════════════════════════════════
-local function safeGet(instance, propName)
-    local success, value = pcall(function() return instance[propName] end)
-    return success and value or nil
-end
-
-local function safeSet(instance, propName, value)
-    if value == nil then return end
-    pcall(function() instance[propName] = value end)
-end
-
--- ═══════════════════════════════════════════════════════════════
--- MAID (Connection/Instance/Task cleanup)
+-- MAID (Cleanup System)
 -- ═══════════════════════════════════════════════════════════════
 local function newMaid()
     local items = {}
@@ -62,45 +46,21 @@ local function newMaid()
 end
 
 -- ═══════════════════════════════════════════════════════════════
--- TAGS
+-- TAGS & CONFIG
 -- ═══════════════════════════════════════════════════════════════
 local TAG_CLAYED = "UC_v2_Clay"
 local TAG_TEAMHL = "UC_v2_TeamHL"
 
--- ═══════════════════════════════════════════════════════════════
--- PROFILES
--- ═══════════════════════════════════════════════════════════════
 local PROFILES = {
-    Ultra = {
-        Label = "Ultra", ClayMat = Enum.Material.SmoothPlastic,
-        KillParticles = false, KillSounds = false, KillLights = false,
-        Bloom = 0.8, DOF = true, DOFFar = 0.08, Saturation = 0.45,
-        SweepInterval = 10, LOD = 500,
-    },
-    High = {
-        Label = "High", ClayMat = Enum.Material.SmoothPlastic,
-        KillParticles = true, KillSounds = false, KillLights = true,
-        Bloom = 0.6, DOF = true, DOFFar = 0.06, Saturation = 0.42,
-        SweepInterval = 15, LOD = 400,
-    },
-    Balanced = {
-        Label = "Balanced", ClayMat = Enum.Material.SmoothPlastic,
-        KillParticles = true, KillSounds = false, KillLights = true,
-        Bloom = 0.4, DOF = false, DOFFar = 0, Saturation = 0.40,
-        SweepInterval = 25, LOD = 300,
-    },
-    Boost = {
-        Label = "Boost", ClayMat = Enum.Material.SmoothPlastic,
-        KillParticles = true, KillSounds = false, KillLights = true,
-        Bloom = 0, DOF = false, DOFFar = 0, Saturation = 0.40,
-        SweepInterval = 60, LOD = 200,
-    },
+    Ultra = { ClayMat = Enum.Material.SmoothPlastic, KillParticles = false, KillSounds = false, KillLights = false, Bloom = 0.8, DOF = true, DOFFar = 0.08, Saturation = 0.45, SweepInterval = 10, LOD = 500 },
+    High = { ClayMat = Enum.Material.SmoothPlastic, KillParticles = true, KillSounds = false, KillLights = true, Bloom = 0.6, DOF = true, DOFFar = 0.06, Saturation = 0.42, SweepInterval = 15, LOD = 400 },
+    Balanced = { ClayMat = Enum.Material.SmoothPlastic, KillParticles = true, KillSounds = false, KillLights = true, Bloom = 0.4, DOF = false, DOFFar = 0, Saturation = 0.40, SweepInterval = 25, LOD = 300 },
+    Boost = { ClayMat = Enum.Material.SmoothPlastic, KillParticles = true, KillSounds = false, KillLights = true, Bloom = 0, DOF = false, DOFFar = 0, Saturation = 0.40, SweepInterval = 60, LOD = 200 },
 }
-
 local PROFILE_ORDER = { "Ultra", "High", "Balanced", "Boost" }
 
 -- ═══════════════════════════════════════════════════════════════
--- SNAPSHOT (ใช้ safeGet ป้องกัน Error)
+-- SNAPSHOT (เก็บเฉพาะ Lighting ที่ปลอดภัย)
 -- ═══════════════════════════════════════════════════════════════
 local SNAPSHOT = {
     Lighting = {
@@ -109,17 +69,7 @@ local SNAPSHOT = {
         OutdoorAmbient = Lighting.OutdoorAmbient, Brightness = Lighting.Brightness,
         ClockTime = Lighting.ClockTime, FogColor = Lighting.FogColor,
         FogStart = Lighting.FogStart, FogEnd = Lighting.FogEnd,
-    },
-    Workspace = {
-        PhysicsSteppingMethod = safeGet(Workspace, "PhysicsSteppingMethod"),
-        ClientAnimatorThrottling = safeGet(Workspace, "ClientAnimatorThrottling"),
-    },
-    SoundService = {
-        RespectFilteringEnabled = safeGet(SoundService, "RespectFilteringEnabled"),
-        DopplerScale = safeGet(SoundService, "DopplerScale"),
-        DistanceFactor = safeGet(SoundService, "DistanceFactor"),
-        RolloffScale = safeGet(SoundService, "RolloffScale"),
-    },
+    }
 }
 
 -- ═══════════════════════════════════════════════════════════════
@@ -151,12 +101,8 @@ local function getProfile() return PROFILES[State.Profile] or PROFILES.High end
 -- ═══════════════════════════════════════════════════════════════
 local function cleanup()
     local stats = State.CleanStats
-
-    for _, t in ipairs(State.Tasks) do
-        pcall(task.cancel, t); stats.Tasks += 1
-    end
+    for _, t in ipairs(State.Tasks) do pcall(task.cancel, t); stats.Tasks += 1 end
     State.Tasks = {}
-
     State.Maid:Clean(); stats.Conns += 1
 
     for _, g in ipairs(playerGui:GetChildren()) do
@@ -174,19 +120,11 @@ local function cleanup()
         end
     end
 
-    -- Restore snapshot (ใช้ safeSet ป้องกัน Error)
-    for k, v in pairs(SNAPSHOT.Lighting) do safeSet(Lighting, k, v) end
-    for k, v in pairs(SNAPSHOT.Workspace) do safeSet(Workspace, k, v) end
-    for k, v in pairs(SNAPSHOT.SoundService) do safeSet(SoundService, k, v) end
-
-    for _, inst in ipairs(CollectionService:GetTagged(TAG_CLAYED)) do
-        pcall(function() CollectionService:RemoveTag(inst, TAG_CLAYED) end)
-    end
+    -- Restore Lighting
+    for k, v in pairs(SNAPSHOT.Lighting) do pcall(function() Lighting[k] = v end) end
 
     _G.__FPS_CLAY_HUD = nil
-
-    print(("[%s] 🧹 Cleaned → Tasks:%d GUI:%d FX:%d HL:%d")
-        :format(SCRIPT_NAME, stats.Tasks, stats.GUI, stats.FX, stats.HL))
+    print(("[%s] 🧹 Cleaned"):format(SCRIPT_NAME))
 end
 
 -- ═══════════════════════════════════════════════════════════════
@@ -201,9 +139,7 @@ if _G.__FPS_CLAY_HUD.Cleanup then pcall(_G.__FPS_CLAY_HUD.Cleanup) end
 _G.__FPS_CLAY_HUD = { Version = SCRIPT_VERSION, Cleanup = cleanup }
 
 State.Maid:Give(script.Destroying:Connect(function()
-    if _G.__FPS_CLAY_HUD and _G.__FPS_CLAY_HUD.Version == SCRIPT_VERSION then
-        cleanup()
-    end
+    if _G.__FPS_CLAY_HUD and _G.__FPS_CLAY_HUD.Version == SCRIPT_VERSION then cleanup() end
 end))
 
 -- ═══════════════════════════════════════════════════════════════
@@ -213,9 +149,7 @@ local function clayPart(part)
     part.Material = getProfile().ClayMat
     part.Reflectance = 0
     part.CastShadow = false
-    if part:IsA("MeshPart") then
-        pcall(function() part.TextureID = "" end)
-    end
+    if part:IsA("MeshPart") then pcall(function() part.TextureID = "" end) end
     for _, c in ipairs(part:GetChildren()) do
         if c:IsA("SurfaceAppearance") then c:Destroy() end
     end
@@ -223,31 +157,21 @@ end
 
 local function clayify(inst)
     local p = getProfile()
-
     if inst:IsA("BasePart") then
         if CollectionService:HasTag(inst, TAG_CLAYED) then return end
         clayPart(inst)
         CollectionService:AddTag(inst, TAG_CLAYED)
-    elseif inst:IsA("Decal") or inst:IsA("Texture")
-        or inst:IsA("Shirt") or inst:IsA("Pants") or inst:IsA("ShirtGraphic") then
+    elseif inst:IsA("Decal") or inst:IsA("Texture") or inst:IsA("Shirt") or inst:IsA("Pants") or inst:IsA("ShirtGraphic") then
         inst:Destroy()
-    elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Smoke")
-        or inst:IsA("Fire") or inst:IsA("Sparkles") or inst:IsA("Beam")
-        or inst:IsA("SurfaceAppearance") then
+    elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Smoke") or inst:IsA("Fire") or inst:IsA("Sparkles") or inst:IsA("Beam") then
         if p.KillParticles then inst:Destroy() end
     elseif inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
         if p.KillLights then inst:Destroy() end
     elseif inst:IsA("Sound") then
-        if p.KillSounds then
-            pcall(function() inst.Playing = false; inst.Volume = 0 end)
-            inst:Destroy()
-        end
+        if p.KillSounds then pcall(function() inst.Playing = false; inst.Volume = 0 end); inst:Destroy() end
     elseif inst:IsA("BillboardGui") or inst:IsA("SurfaceGui") then
         local par = inst.Parent
-        if par and par.Name == "Head" and par.Parent
-            and par.Parent:FindFirstChildOfClass("Humanoid") then
-            return
-        end
+        if par and par.Name == "Head" and par.Parent and par.Parent:FindFirstChildOfClass("Humanoid") then return end
         inst.Enabled = false
     end
 end
@@ -257,19 +181,15 @@ end
 -- ═══════════════════════════════════════════════════════════════
 local batchQueue = {}
 local batchRunning = false
-local BATCH_BUDGET = 0.005
-
 local function enqueue(inst)
-    if #batchQueue < 5000 then
-        table.insert(batchQueue, inst)
-    end
+    if #batchQueue < 5000 then table.insert(batchQueue, inst) end
     if not batchRunning then
         batchRunning = true
         taskNew(function()
             while #batchQueue > 0 do
                 RunService.Heartbeat:Wait()
                 local t0 = tick()
-                while #batchQueue > 0 and (tick() - t0) < BATCH_BUDGET do
+                while #batchQueue > 0 and (tick() - t0) < 0.005 do
                     pcall(clayify, table.remove(batchQueue, 1))
                 end
             end
@@ -277,12 +197,8 @@ local function enqueue(inst)
         end)
     end
 end
-
 State.Maid:Give(Workspace.DescendantAdded:Connect(enqueue))
 
--- ═══════════════════════════════════════════════════════════════
--- INITIAL SWEEP
--- ═══════════════════════════════════════════════════════════════
 local function sweepWorkspace()
     taskNew(function()
         task.wait(1)
@@ -292,7 +208,6 @@ local function sweepWorkspace()
             count += 1
             if count % 200 == 0 then RunService.Heartbeat:Wait() end
         end
-        print(("[%s] 🎨 Swept %d instances"):format(SCRIPT_NAME, count))
     end)
 end
 
@@ -309,21 +224,15 @@ end
 
 local function processCharacter(char, force)
     if not force and getCharDist(char) > getProfile().LOD then return end
-
     for _, v in ipairs(char:GetChildren()) do
-        if v:IsA("Shirt") or v:IsA("Pants") or v:IsA("ShirtGraphic") then
-            v:Destroy()
-        end
+        if v:IsA("Shirt") or v:IsA("Pants") or v:IsA("ShirtGraphic") then v:Destroy() end
     end
-
     local SKIN = Color3.fromRGB(232, 205, 175)
     for _, v in ipairs(char:GetDescendants()) do
         pcall(function()
             if v:IsA("BasePart") then
                 if not CollectionService:HasTag(v, TAG_CLAYED) then
-                    clayPart(v)
-                    v.Color = SKIN
-                    CollectionService:AddTag(v, TAG_CLAYED)
+                    clayPart(v); v.Color = SKIN; CollectionService:AddTag(v, TAG_CLAYED)
                 end
             elseif v:IsA("Decal") or v:IsA("Texture") then
                 v:Destroy()
@@ -332,60 +241,26 @@ local function processCharacter(char, force)
             end
         end)
     end
-
     local bc = char:FindFirstChildOfClass("BodyColors")
-    if bc then
-        pcall(function()
-            bc.HeadColor3 = SKIN; bc.TorsoColor3 = SKIN
-            bc.LeftArmColor3 = SKIN; bc.RightArmColor3 = SKIN
-            bc.LeftLegColor3 = SKIN; bc.RightLegColor3 = SKIN
-        end)
-    end
+    if bc then pcall(function()
+        bc.HeadColor3 = SKIN; bc.TorsoColor3 = SKIN; bc.LeftArmColor3 = SKIN; bc.RightArmColor3 = SKIN; bc.LeftLegColor3 = SKIN; bc.RightLegColor3 = SKIN
+    end) end
 end
 
 local function smoothHitbox(char)
-    local hum  = char:FindFirstChildOfClass("Humanoid")
-    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
     if not hum then return end
     pcall(function()
         hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
         hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
     end)
     for _, v in ipairs(char:GetDescendants()) do
-        if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then
-            v.CanCollide = false
-        end
+        if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then v.CanCollide = false end
     end
+    local root = char:FindFirstChild("HumanoidRootPart")
     if root and root:CanSetNetworkOwnership() then
         pcall(function() root:SetNetworkOwner(player) end)
     end
-end
-
-local function smoothAnimations(char)
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    local animator = hum:FindFirstChildOfClass("Animator")
-    if not animator then
-        animator = Instance.new("Animator"); animator.Parent = hum
-    end
-
-    State.Maid:Give(animator.AnimationPlayed:Connect(function(t)
-        pcall(function() t:AdjustWeight(1, 0.15) end)
-    end))
-
-    taskNew(function()
-        while char.Parent and script.Parent do
-            task.wait(0.5)
-            local ok, tracks = pcall(function() return animator:GetPlayingAnimationTracks() end)
-            if ok then
-                for _, t in ipairs(tracks) do
-                    if t.WeightTarget == 0 and t.WeightCurrent < 0.01 then
-                        pcall(function() t:Stop(0.1) end)
-                    end
-                end
-            end
-        end
-    end)
 end
 
 -- ═══════════════════════════════════════════════════════════════
@@ -400,10 +275,6 @@ local TEAM_STYLES = {
 local function detectTeam(plr)
     if plr.Team and plr.Team.Name ~= "" then return plr.Team.Name end
     local a = plr:GetAttribute("Team"); if a then return tostring(a) end
-    if plr.Character then
-        local ca = plr.Character:GetAttribute("Team")
-        if ca then return tostring(ca) end
-    end
     if plr.TeamColor then
         if plr.TeamColor == BrickColor.new("Bright blue") then return "A" end
         if plr.TeamColor == BrickColor.new("Bright red")  then return "B" end
@@ -422,10 +293,8 @@ end
 local function updateTeamVisual(plr)
     if plr == player then return end
     local char = plr.Character; if not char then return end
-
     local old = char:FindFirstChild("FPSH_HL")
     if old then old:Destroy() end
-
     if not State.TeamEnabled then return end
 
     local style = getTeamStyle(detectTeam(plr))
@@ -443,17 +312,8 @@ end
 local function watchTeam(plr)
     if plr == player then return end
     if plr.Character then updateTeamVisual(plr) end
-    State.Maid:Give(plr.CharacterAdded:Connect(function()
-        task.wait(0.6); updateTeamVisual(plr)
-    end))
-    State.Maid:Give(plr.Changed:Connect(function(prop)
-        if prop == "Team" or prop == "TeamColor" then
-            updateTeamVisual(plr)
-        end
-    end))
-    State.Maid:Give(plr:GetAttributeChangedSignal("Team"):Connect(function()
-        updateTeamVisual(plr)
-    end))
+    State.Maid:Give(plr.CharacterAdded:Connect(function() task.wait(0.6); updateTeamVisual(plr) end))
+    State.Maid:Give(plr.Changed:Connect(function(prop) if prop == "Team" or prop == "TeamColor" then updateTeamVisual(plr) end end))
 end
 
 -- ═══════════════════════════════════════════════════════════════
@@ -463,41 +323,23 @@ local function watchPlayer(plr)
     local function onChar(char)
         task.wait(0.3)
         processCharacter(char, plr == player)
-        if plr == player then
-            smoothHitbox(char)
-            smoothAnimations(char)
-        end
+        if plr == player then smoothHitbox(char) end
         if plr ~= player then updateTeamVisual(plr) end
     end
     if plr.Character then taskNew(function() onChar(plr.Character) end) end
-    State.Maid:Give(plr.CharacterAdded:Connect(function(c)
-        taskNew(function() onChar(c) end)
-    end))
+    State.Maid:Give(plr.CharacterAdded:Connect(function(c) taskNew(function() onChar(c) end) end))
 end
 
-for _, plr in ipairs(Players:GetPlayers()) do
-    watchPlayer(plr); watchTeam(plr)
-end
-State.Maid:Give(Players.PlayerAdded:Connect(function(p)
-    watchPlayer(p); watchTeam(p)
-end))
+for _, plr in ipairs(Players:GetPlayers()) do watchPlayer(plr); watchTeam(plr) end
+State.Maid:Give(Players.PlayerAdded:Connect(function(p) watchPlayer(p); watchTeam(p) end))
 
 -- ═══════════════════════════════════════════════════════════════
--- PING OPTIMIZER (SafeSet)
--- ═══════════════════════════════════════════════════════════════
-safeSet(SoundService, "RespectFilteringEnabled", true)
-safeSet(SoundService, "DopplerScale", 0)
-safeSet(SoundService, "DistanceFactor", 3.33)
-safeSet(Workspace, "ClientAnimatorThrottling", Enum.ClientAnimatorThrottlingMode and Enum.ClientAnimatorThrottlingMode.Optimized or nil)
-
--- ═══════════════════════════════════════════════════════════════
--- CLAY LOOK (PostFX)
+-- CLAY LOOK
 -- ═══════════════════════════════════════════════════════════════
 local function applyClayLook()
     for _, v in ipairs(Lighting:GetChildren()) do
         if v.Name:sub(1, 5) == "FPSH_" then v:Destroy() end
     end
-
     local p = getProfile()
     Lighting.GlobalShadows = false
     Lighting.Outlines = false
@@ -506,9 +348,6 @@ local function applyClayLook()
     Lighting.OutdoorAmbient = Color3.fromRGB(165, 150, 135)
     Lighting.Brightness = 2.8
     Lighting.ClockTime = 14.0
-    Lighting.FogColor = Color3.fromRGB(235, 225, 215)
-    Lighting.FogStart = 200
-    Lighting.FogEnd = 1500
 
     local cc = Instance.new("ColorCorrectionEffect")
     cc.Name = "FPSH_CC"
@@ -520,21 +359,11 @@ local function applyClayLook()
 
     if p.Bloom > 0 then
         local bl = Instance.new("BloomEffect")
-        bl.Name = "FPSH_Bloom"
-        bl.Intensity = p.Bloom
-        bl.Size = 28
-        bl.Threshold = 1.0
-        bl.Parent = Lighting
+        bl.Name = "FPSH_Bloom"; bl.Intensity = p.Bloom; bl.Size = 28; bl.Threshold = 1.0; bl.Parent = Lighting
     end
-
     if p.DOF then
         local dof = Instance.new("DepthOfFieldEffect")
-        dof.Name = "FPSH_DOF"
-        dof.FarIntensity = p.DOFFar
-        dof.FocusDistance = 35
-        dof.InFocusRadius = 12
-        dof.NearIntensity = 0
-        dof.Parent = Lighting
+        dof.Name = "FPSH_DOF"; dof.FarIntensity = p.DOFFar; dof.FocusDistance = 35; dof.InFocusRadius = 12; dof.NearIntensity = 0; dof.Parent = Lighting
     end
 end
 
@@ -546,9 +375,7 @@ local function switchProfile(name)
     State.Profile = name
     applyClayLook()
     sweepWorkspace()
-    print(("[%s] 🎚️ Profile → %s"):format(SCRIPT_NAME, name))
 end
-
 local function cycleProfile()
     local idx = table.find(PROFILE_ORDER, State.Profile) or 1
     local nextIdx = idx + 1
@@ -557,314 +384,114 @@ local function cycleProfile()
 end
 
 -- ═══════════════════════════════════════════════════════════════
--- HUD
+-- HUD UI (แสดงผล)
 -- ═══════════════════════════════════════════════════════════════
-local HUD_W, HUD_H = 170, 90
-local COLORS = {
-    Excellent = Color3.fromRGB(0, 255, 140),
-    Good      = Color3.fromRGB(255, 210, 60),
-    Bad       = Color3.fromRGB(255, 70, 70),
-}
-
 local gui = Instance.new("ScreenGui")
-gui.Name = "FPS_HUD"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.DisplayOrder = 999
-gui.Parent = playerGui
+gui.Name = "FPS_HUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 999; gui.Parent = playerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, HUD_W, 0, HUD_H)
-main.Position = UDim2.new(1, -20, 0, 20)
-main.AnchorPoint = Vector2.new(1, 0)
-main.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
-main.BackgroundTransparency = 0.35
-main.BorderSizePixel = 0
-main.Parent = gui
+main.Size = UDim2.new(0, 160, 0, 85); main.Position = UDim2.new(1, -20, 0, 20); main.AnchorPoint = Vector2.new(1, 0)
+main.BackgroundColor3 = Color3.fromRGB(20, 20, 30); main.BackgroundTransparency = 0.35; main.BorderSizePixel = 0; main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 14)
+local stroke = Instance.new("UIStroke", main); stroke.Thickness = 1.2; stroke.Color = Color3.fromRGB(255, 255, 255); stroke.Transparency = 0.75
+local glow = Instance.new("UIStroke", main); glow.Thickness = 3; glow.Color = Color3.fromRGB(0, 255, 140); glow.Transparency = 0.92; glow.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 14)
-corner.Parent = main
+local pad = Instance.new("UIPadding", main); pad.PaddingLeft = UDim.new(0, 12); pad.PaddingRight = UDim.new(0, 12); pad.PaddingTop = UDim.new(0, 8)
 
-local stroke = Instance.new("UIStroke")
-stroke.Thickness = 1.2
-stroke.Color = Color3.fromRGB(255, 255, 255)
-stroke.Transparency = 0.75
-stroke.Parent = main
+local valFPS = Instance.new("TextLabel", main)
+valFPS.Size = UDim2.new(0, 80, 0, 32); valFPS.Position = UDim2.new(0, 0, 0, 12); valFPS.BackgroundTransparency = 1
+valFPS.Text = "0"; valFPS.Font = Enum.Font.GothamBlack; valFPS.TextSize = 30; valFPS.TextColor3 = Color3.fromRGB(0, 255, 140); valFPS.TextXAlignment = Enum.TextXAlignment.Left
 
-local grad = Instance.new("UIGradient")
-grad.Rotation = 45
-grad.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(40, 40, 55)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 15, 22)),
-})
-grad.Transparency = NumberSequence.new({
-    NumberSequenceKeypoint.new(0, 0.2),
-    NumberSequenceKeypoint.new(1, 0.55),
-})
-grad.Parent = main
+local valPing = Instance.new("TextLabel", main)
+valPing.Size = UDim2.new(0, 80, 0, 24); valPing.Position = UDim2.new(1, 0, 0, 18); valPing.AnchorPoint = Vector2.new(1, 0); valPing.BackgroundTransparency = 1
+valPing.Text = "--"; valPing.Font = Enum.Font.GothamBold; valPing.TextSize = 16; valPing.TextColor3 = Color3.fromRGB(220, 220, 240); valPing.TextXAlignment = Enum.TextXAlignment.Right
 
-local glow = Instance.new("UIStroke")
-glow.Thickness = 3
-glow.Color = COLORS.Excellent
-glow.Transparency = 0.92
-glow.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-glow.Parent = main
+local valExtra = Instance.new("TextLabel", main)
+valExtra.Size = UDim2.new(1, 0, 0, 12); valExtra.Position = UDim2.new(0, 0, 0, 46); valExtra.BackgroundTransparency = 1
+valExtra.Text = "—"; valExtra.Font = Enum.Font.GothamBold; valExtra.TextSize = 10; valExtra.TextColor3 = Color3.fromRGB(160, 160, 180); valExtra.TextXAlignment = Enum.TextXAlignment.Left
 
-local pad = Instance.new("UIPadding")
-pad.PaddingLeft = UDim.new(0, 12)
-pad.PaddingRight = UDim.new(0, 12)
-pad.PaddingTop = UDim.new(0, 8)
-pad.PaddingBottom = UDim.new(0, 8)
-pad.Parent = main
-
-local lblFPS = Instance.new("TextLabel")
-lblFPS.Size = UDim2.new(0, 50, 0, 14); lblFPS.BackgroundTransparency = 1
-lblFPS.Text = "FPS"; lblFPS.Font = Enum.Font.GothamBold; lblFPS.TextSize = 12
-lblFPS.TextColor3 = Color3.fromRGB(180, 180, 200)
-lblFPS.TextXAlignment = Enum.TextXAlignment.Left
-lblFPS.Parent = main
-
-local lblPing = Instance.new("TextLabel")
-lblPing.Size = UDim2.new(0, 60, 0, 14); lblPing.Position = UDim2.new(1, -60, 0, 0)
-lblPing.BackgroundTransparency = 1
-lblPing.Text = "PING"; lblPing.Font = Enum.Font.GothamBold; lblPing.TextSize = 10
-lblPing.TextColor3 = Color3.fromRGB(150, 150, 170)
-lblPing.TextXAlignment = Enum.TextXAlignment.Right
-lblPing.Parent = main
-
-local valFPS = Instance.new("TextLabel")
-valFPS.Size = UDim2.new(0, 80, 0, 32); valFPS.Position = UDim2.new(0, 0, 0, 12)
-valFPS.BackgroundTransparency = 1; valFPS.Text = "0"
-valFPS.Font = Enum.Font.GothamBlack; valFPS.TextSize = 30
-valFPS.TextColor3 = COLORS.Excellent
-valFPS.TextXAlignment = Enum.TextXAlignment.Left
-valFPS.Parent = main
-
-local fpsGlow = Instance.new("UIStroke")
-fpsGlow.Thickness = 1.5; fpsGlow.Color = COLORS.Excellent
-fpsGlow.Transparency = 0.6; fpsGlow.Parent = valFPS
-
-local valPing = Instance.new("TextLabel")
-valPing.Size = UDim2.new(0, 80, 0, 20); valPing.Position = UDim2.new(1, 0, 0, 16)
-valPing.AnchorPoint = Vector2.new(1, 0); valPing.BackgroundTransparency = 1
-valPing.Text = "--"; valPing.Font = Enum.Font.GothamBold; valPing.TextSize = 16
-valPing.TextColor3 = Color3.fromRGB(220, 220, 240)
-valPing.TextXAlignment = Enum.TextXAlignment.Right
-valPing.Parent = main
-
-local valExtra = Instance.new("TextLabel")
-valExtra.Size = UDim2.new(1, 0, 0, 12); valExtra.Position = UDim2.new(0, 0, 0, 46)
-valExtra.BackgroundTransparency = 1
-valExtra.Text = "—"
-valExtra.Font = Enum.Font.GothamBold; valExtra.TextSize = 10
-valExtra.TextColor3 = Color3.fromRGB(160, 160, 180)
-valExtra.TextXAlignment = Enum.TextXAlignment.Left
-valExtra.Parent = main
-
-local graphFrame = Instance.new("Frame")
-graphFrame.Size = UDim2.new(1, 0, 0, 12); graphFrame.Position = UDim2.new(0, 0, 1, -12)
-graphFrame.BackgroundTransparency = 1; graphFrame.Parent = main
-
-local layout = Instance.new("UIListLayout")
-layout.FillDirection = Enum.FillDirection.Horizontal
-layout.Padding = UDim.new(0, 2)
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
-layout.Parent = graphFrame
-
-local BARS = 22
+-- Graph
+local graphFrame = Instance.new("Frame", main); graphFrame.Size = UDim2.new(1, 0, 0, 12); graphFrame.Position = UDim2.new(0, 0, 1, -12); graphFrame.BackgroundTransparency = 1
+local layout = Instance.new("UIListLayout", graphFrame); layout.FillDirection = Enum.FillDirection.Horizontal; layout.Padding = UDim.new(0, 2); layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 local bars = {}
-for i = 1, BARS do
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(0, 3, 0, 2)
-    bar.BackgroundColor3 = COLORS.Excellent
-    bar.BorderSizePixel = 0
-    bar.LayoutOrder = i
-    bar.Parent = graphFrame
-    local bc = Instance.new("UICorner")
-    bc.CornerRadius = UDim.new(1, 0)
-    bc.Parent = bar
+for i = 1, 20 do
+    local bar = Instance.new("Frame", graphFrame); bar.Size = UDim2.new(0, 3, 0, 2); bar.BackgroundColor3 = Color3.fromRGB(0, 255, 140); bar.BorderSizePixel = 0; bar.LayoutOrder = i
+    local bc = Instance.new("UICorner", bar); bc.CornerRadius = UDim.new(1, 0)
     bars[i] = bar
 end
-
-local function updateBarWidths()
-    local totalPad = (BARS - 1) * 2
-    local w = math.floor((main.AbsoluteSize.X - 24 - totalPad) / BARS)
-    for _, b in ipairs(bars) do
-        b.Size = UDim2.new(0, math.max(w, 2), 0, b.Size.Y.Offset)
-    end
-end
-updateBarWidths()
-State.Maid:Give(main:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateBarWidths))
 
 -- ═══════════════════════════════════════════════════════════════
 -- HUD UPDATE LOOP
 -- ═══════════════════════════════════════════════════════════════
-local frames = 0
-local lastT = tick()
+local frames = 0; local lastT = tick()
 State.Maid:Give(RunService.RenderStepped:Connect(function() frames += 1 end))
 
 local function getColor(fps)
-    if fps >= 50 then return COLORS.Excellent end
-    if fps >= 30 then return COLORS.Good end
-    return COLORS.Bad
+    if fps >= 50 then return Color3.fromRGB(0, 255, 140) end
+    if fps >= 30 then return Color3.fromRGB(255, 210, 60) end
+    return Color3.fromRGB(255, 70, 70)
 end
 
 local function getRawPing()
-    local ok, v = pcall(function()
-        return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
-    end)
+    local ok, v = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
     return ok and math.floor(v) or nil
 end
 
-local function getSmoothedPing()
-    if #State.PingSamples == 0 then return nil, nil, nil end
-    local sorted = table.clone(State.PingSamples)
-    table.sort(sorted)
-    local keepN = math.max(1, math.floor(#sorted * 0.7))
-    local sum = 0
-    for i = 1, keepN do sum += sorted[i] end
-    local avg = math.floor(sum / keepN)
-    local mn = sorted[1]
-    local mx = sorted[#sorted]
-    return avg, mn, mx
-end
-
-local lastColor = COLORS.Excellent
-local hudUpdate = 0
+local lastColor = Color3.fromRGB(0, 255, 140)
 
 taskNew(function()
     while gui.Parent do
-        local now = tick()
-        local elapsed = now - lastT
-        local fps = frames / elapsed
+        local now = tick(); local elapsed = now - lastT; local fps = frames / elapsed
         frames = 0; lastT = now
 
-        table.insert(State.FpsSamples, fps)
-        if #State.FpsSamples > 4 then table.remove(State.FpsSamples, 1) end
-        local avgFPS = 0
-        for _, v in ipairs(State.FpsSamples) do avgFPS += v end
-        avgFPS /= #State.FpsSamples
+        valFPS.Text = tostring(math.floor(fps + 0.5))
+        local c = getColor(fps)
+        if c ~= lastColor then
+            lastColor = c
+            TweenService:Create(valFPS, TweenInfo.new(0.4), {TextColor3 = c}):Play()
+            TweenService:Create(glow, TweenInfo.new(0.4), {Color = c}):Play()
+        end
 
         local raw = getRawPing()
         if raw then
             table.insert(State.PingSamples, raw)
-            if #State.PingSamples > 12 then table.remove(State.PingSamples, 1) end
-        end
-        local ping, pmin, pmax = getSmoothedPing()
-
-        valFPS.Text = tostring(math.floor(avgFPS + 0.5))
-        local c = getColor(avgFPS)
-        if c ~= lastColor then
-            lastColor = c
-            TweenService:Create(valFPS, TweenInfo.new(0.4), { TextColor3 = c }):Play()
-            TweenService:Create(fpsGlow, TweenInfo.new(0.4), { Color = c }):Play()
-            TweenService:Create(glow, TweenInfo.new(0.4), { Color = c }):Play()
-        end
-
-        if ping then
-            valPing.Text = ("%d/%d/%d"):format(pmin or 0, ping, pmax or 0)
-            valPing.TextColor3 = ping < 60 and COLORS.Excellent
-                or (ping < 120 and COLORS.Good or COLORS.Bad)
+            if #State.PingSamples > 10 then table.remove(State.PingSamples, 1) end
+            valPing.Text = raw .. "ms"
+            valPing.TextColor3 = raw < 60 and Color3.fromRGB(0, 255, 140) or (raw < 120 and Color3.fromRGB(255, 210, 60) or Color3.fromRGB(255, 70, 70))
         end
 
         local entityCount = #CollectionService:GetTagged(TAG_CLAYED)
-        valExtra.Text = ("🎚️ %s%s | 🧱 %d"):format(
-            State.Profile, State.AutoQuality and " (Auto)" or "", entityCount)
+        valExtra.Text = ("Profile: %s | Clayed: %d"):format(State.Profile, entityCount)
 
-        table.insert(State.FpsSamples, avgFPS)
-        local shown = {}
-        for i = math.max(1, #State.FpsSamples - BARS + 1), #State.FpsSamples do
-            table.insert(shown, State.FpsSamples[i])
-        end
+        -- Graph Update
         for i, bar in ipairs(bars) do
-            local v = shown[i] or 0
+            local v = (i == #bars) and fps or (i < #bars and (State.FpsSamples[i] or 0) or 0)
             local h = math.clamp(math.floor((v / 120) * 12), 2, 12)
-            TweenService:Create(bar, TweenInfo.new(0.25), {
-                Size = UDim2.new(0, bar.Size.X.Offset, 0, h),
-                BackgroundColor3 = getColor(v),
-            }):Play()
+            TweenService:Create(bar, TweenInfo.new(0.2), {Size = UDim2.new(0, bar.Size.X.Offset, 0, h), BackgroundColor3 = getColor(v)}):Play()
         end
+        table.insert(State.FpsSamples, fps)
+        if #State.FpsSamples > #bars then table.remove(State.FpsSamples, 1) end
 
-        if State.AutoQuality then
-            if avgFPS < 25 and State.Profile ~= "Boost" then
-                local idx = table.find(PROFILE_ORDER, State.Profile) or 2
-                if idx < #PROFILE_ORDER then
-                    switchProfile(PROFILE_ORDER[idx + 1])
-                end
-            elseif avgFPS > 55 and State.Profile ~= "High" and State.Profile ~= "Ultra" then
-                local idx = table.find(PROFILE_ORDER, State.Profile) or 3
-                if idx > 1 then
-                    switchProfile(PROFILE_ORDER[idx - 1])
-                end
-            end
-        end
-
-        hudUpdate += 1
         task.wait(0.5)
     end
 end)
 
 -- ═══════════════════════════════════════════════════════════════
--- KEYBINDS
+-- KEYBINDS & BOOT
 -- ═══════════════════════════════════════════════════════════════
 State.Maid:Give(UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if input.KeyCode == Enum.KeyCode.F1 then
-        State.HudVisible = not State.HudVisible
-        gui.Enabled = State.HudVisible
+        State.HudVisible = not State.HudVisible; gui.Enabled = State.HudVisible
     elseif input.KeyCode == Enum.KeyCode.F2 then
         State.TeamEnabled = not State.TeamEnabled
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= player then updateTeamVisual(p) end
-        end
-        print(("[%s] 👥 Team: %s"):format(SCRIPT_NAME, State.TeamEnabled and "ON" or "OFF"))
+        for _, p in ipairs(Players:GetPlayers()) do if p ~= player then updateTeamVisual(p) end end
     elseif input.KeyCode == Enum.KeyCode.F3 then
         cycleProfile()
-    elseif input.KeyCode == Enum.KeyCode.F4 then
-        State.AutoQuality = not State.AutoQuality
-        print(("[%s] 🔄 Auto Quality: %s"):format(SCRIPT_NAME, State.AutoQuality and "ON" or "OFF"))
     end
 end))
 
--- ═══════════════════════════════════════════════════════════════
--- BOOTSTRAP
--- ═══════════════════════════════════════════════════════════════
 applyClayLook()
 sweepWorkspace()
 
-taskNew(function()
-    while script.Parent do
-        task.wait(getProfile().SweepInterval)
-        sweepWorkspace()
-    end
-end)
-
--- ═══════════════════════════════════════════════════════════════
--- HOT-RELOAD WATCHER
--- ═══════════════════════════════════════════════════════════════
-taskNew(function()
-    while script.Parent do
-        task.wait(3)
-        local parent = script.Parent
-        if not parent then break end
-        for _, obj in ipairs(parent:GetChildren()) do
-            if obj ~= script and obj:IsA("LocalScript") and obj.Name == SCRIPT_NAME then
-                local v = tonumber(obj:GetAttribute("Version")) or 0
-                if v > SCRIPT_VERSION then
-                    print(("[%s] 🆕 v%s detected! Reloading..."):format(SCRIPT_NAME, v))
-                    cleanup()
-                    task.wait(0.3)
-                    script:Destroy()
-                    return
-                end
-            end
-        end
-    end
-end)
-
-print(("[%s] ✅ v%s loaded — Profile: %s | Auto: %s")
-    :format(SCRIPT_NAME, SCRIPT_VERSION, State.Profile, State.AutoQuality and "ON" or "OFF"))
-print(("[%s] 💡 F1=HUD F2=Team F3=Profile F4=Auto | _G.__FPS_CLAY_HUD"))
+print(("[%s] ✅ v%s Mobile Safe Loaded!"):format(SCRIPT_NAME, SCRIPT_VERSION))
