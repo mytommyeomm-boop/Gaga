@@ -1,6 +1,6 @@
 --[[
 ╔══════════════════════════════════════════════════════════════╗
-║  ULTRA CLAY SYSTEM v2.0                                      ║
+║  ULTRA CLAY SYSTEM v2.1 (Fixed Workspace Bug)                ║
 ║  Clay + Team + Smooth + Ping + HUD + Profiles + Adaptive    ║
 ║                                                              ║
 ║  Controls:                                                   ║
@@ -12,11 +12,8 @@
 ]]
 
 local SCRIPT_NAME    = "FPS_Clay_HUD"
-local SCRIPT_VERSION = 2.0
+local SCRIPT_VERSION = 2.1
 
--- ═══════════════════════════════════════════════════════════════
--- SERVICES
--- ═══════════════════════════════════════════════════════════════
 local Players            = game:GetService("Players")
 local RunService         = game:GetService("RunService")
 local Lighting           = game:GetService("Lighting")
@@ -29,6 +26,19 @@ local UserInputService   = game:GetService("UserInputService")
 
 local player    = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+
+-- ═══════════════════════════════════════════════════════════════
+-- 🛠️ SAFE PROPERTY GETTER (แก้บัค Executor เวอร์ชันเก่า)
+-- ═══════════════════════════════════════════════════════════════
+local function safeGet(instance, propName)
+    local success, value = pcall(function() return instance[propName] end)
+    return success and value or nil
+end
+
+local function safeSet(instance, propName, value)
+    if value == nil then return end
+    pcall(function() instance[propName] = value end)
+end
 
 -- ═══════════════════════════════════════════════════════════════
 -- MAID (Connection/Instance/Task cleanup)
@@ -52,39 +62,35 @@ local function newMaid()
 end
 
 -- ═══════════════════════════════════════════════════════════════
--- TAGS (CollectionService — skip reprocessing)
+-- TAGS
 -- ═══════════════════════════════════════════════════════════════
 local TAG_CLAYED = "UC_v2_Clay"
 local TAG_TEAMHL = "UC_v2_TeamHL"
 
 -- ═══════════════════════════════════════════════════════════════
--- PROFILES (สลับสด)
+-- PROFILES
 -- ═══════════════════════════════════════════════════════════════
 local PROFILES = {
     Ultra = {
-        Label = "Ultra",
-        ClayMat = Enum.Material.SmoothPlastic,
+        Label = "Ultra", ClayMat = Enum.Material.SmoothPlastic,
         KillParticles = false, KillSounds = false, KillLights = false,
         Bloom = 0.8, DOF = true, DOFFar = 0.08, Saturation = 0.45,
         SweepInterval = 10, LOD = 500,
     },
     High = {
-        Label = "High",
-        ClayMat = Enum.Material.SmoothPlastic,
+        Label = "High", ClayMat = Enum.Material.SmoothPlastic,
         KillParticles = true, KillSounds = false, KillLights = true,
         Bloom = 0.6, DOF = true, DOFFar = 0.06, Saturation = 0.42,
         SweepInterval = 15, LOD = 400,
     },
     Balanced = {
-        Label = "Balanced",
-        ClayMat = Enum.Material.SmoothPlastic,
+        Label = "Balanced", ClayMat = Enum.Material.SmoothPlastic,
         KillParticles = true, KillSounds = false, KillLights = true,
         Bloom = 0.4, DOF = false, DOFFar = 0, Saturation = 0.40,
         SweepInterval = 25, LOD = 300,
     },
     Boost = {
-        Label = "Boost",
-        ClayMat = Enum.Material.SmoothPlastic,
+        Label = "Boost", ClayMat = Enum.Material.SmoothPlastic,
         KillParticles = true, KillSounds = false, KillLights = true,
         Bloom = 0, DOF = false, DOFFar = 0, Saturation = 0.40,
         SweepInterval = 60, LOD = 200,
@@ -94,7 +100,7 @@ local PROFILES = {
 local PROFILE_ORDER = { "Ultra", "High", "Balanced", "Boost" }
 
 -- ═══════════════════════════════════════════════════════════════
--- SNAPSHOT (เก็บค่าก่อนแก้)
+-- SNAPSHOT (ใช้ safeGet ป้องกัน Error)
 -- ═══════════════════════════════════════════════════════════════
 local SNAPSHOT = {
     Lighting = {
@@ -105,14 +111,14 @@ local SNAPSHOT = {
         FogStart = Lighting.FogStart, FogEnd = Lighting.FogEnd,
     },
     Workspace = {
-        PhysicsSteppingMethod = Workspace.PhysicsSteppingMethod,
-        ClientAnimatorThrottling = Workspace.ClientAnimatorThrottling,
+        PhysicsSteppingMethod = safeGet(Workspace, "PhysicsSteppingMethod"),
+        ClientAnimatorThrottling = safeGet(Workspace, "ClientAnimatorThrottling"),
     },
     SoundService = {
-        RespectFilteringEnabled = SoundService.RespectFilteringEnabled,
-        DopplerScale = SoundService.DopplerScale,
-        DistanceFactor = SoundService.DistanceFactor,
-        RolloffScale = SoundService.RolloffScale,
+        RespectFilteringEnabled = safeGet(SoundService, "RespectFilteringEnabled"),
+        DopplerScale = safeGet(SoundService, "DopplerScale"),
+        DistanceFactor = safeGet(SoundService, "DistanceFactor"),
+        RolloffScale = safeGet(SoundService, "RolloffScale"),
     },
 }
 
@@ -141,31 +147,26 @@ end
 local function getProfile() return PROFILES[State.Profile] or PROFILES.High end
 
 -- ═══════════════════════════════════════════════════════════════
--- CLEANUP (ทำครั้งเดียว ตอน reload/destroy)
+-- CLEANUP
 -- ═══════════════════════════════════════════════════════════════
 local function cleanup()
     local stats = State.CleanStats
 
-    -- Tasks
     for _, t in ipairs(State.Tasks) do
         pcall(task.cancel, t); stats.Tasks += 1
     end
     State.Tasks = {}
 
-    -- Connections
     State.Maid:Clean(); stats.Conns += 1
 
-    -- GUI
     for _, g in ipairs(playerGui:GetChildren()) do
         if g.Name == "FPS_HUD" then g:Destroy(); stats.GUI += 1 end
     end
 
-    -- PostFX
     for _, v in ipairs(Lighting:GetChildren()) do
         if v.Name:sub(1, 5) == "FPSH_" then v:Destroy(); stats.FX += 1 end
     end
 
-    -- Highlights
     for _, p in ipairs(Players:GetPlayers()) do
         if p.Character then
             local h = p.Character:FindFirstChild("FPSH_HL")
@@ -173,23 +174,15 @@ local function cleanup()
         end
     end
 
-    -- Restore snapshot
-    for k, v in pairs(SNAPSHOT.Lighting) do
-        pcall(function() Lighting[k] = v end)
-    end
-    for k, v in pairs(SNAPSHOT.Workspace) do
-        pcall(function() Workspace[k] = v end)
-    end
-    for k, v in pairs(SNAPSHOT.SoundService) do
-        pcall(function() SoundService[k] = v end)
-    end
+    -- Restore snapshot (ใช้ safeSet ป้องกัน Error)
+    for k, v in pairs(SNAPSHOT.Lighting) do safeSet(Lighting, k, v) end
+    for k, v in pairs(SNAPSHOT.Workspace) do safeSet(Workspace, k, v) end
+    for k, v in pairs(SNAPSHOT.SoundService) do safeSet(SoundService, k, v) end
 
-    -- Clear tags
     for _, inst in ipairs(CollectionService:GetTagged(TAG_CLAYED)) do
         pcall(function() CollectionService:RemoveTag(inst, TAG_CLAYED) end)
     end
 
-    -- Clear _G
     _G.__FPS_CLAY_HUD = nil
 
     print(("[%s] 🧹 Cleaned → Tasks:%d GUI:%d FX:%d HL:%d")
@@ -214,7 +207,7 @@ State.Maid:Give(script.Destroying:Connect(function()
 end))
 
 -- ═══════════════════════════════════════════════════════════════
--- CLAY CORE (tag-aware)
+-- CLAY CORE
 -- ═══════════════════════════════════════════════════════════════
 local function clayPart(part)
     part.Material = getProfile().ClayMat
@@ -260,7 +253,7 @@ local function clayify(inst)
 end
 
 -- ═══════════════════════════════════════════════════════════════
--- BATCH PROCESSOR (Heartbeat, 5ms/frame — ไม่มีสะดุด)
+-- BATCH PROCESSOR
 -- ═══════════════════════════════════════════════════════════════
 local batchQueue = {}
 local batchRunning = false
@@ -304,7 +297,7 @@ local function sweepWorkspace()
 end
 
 -- ═══════════════════════════════════════════════════════════════
--- CHARACTER SYSTEM (Distance LOD)
+-- CHARACTER SYSTEM
 -- ═══════════════════════════════════════════════════════════════
 local function getCharDist(char)
     local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -396,7 +389,7 @@ local function smoothAnimations(char)
 end
 
 -- ═══════════════════════════════════════════════════════════════
--- TEAM SYSTEM (Event-driven, ไม่ poll)
+-- TEAM SYSTEM
 -- ═══════════════════════════════════════════════════════════════
 local TEAM_STYLES = {
     A = { Outline = Color3.fromRGB(70, 140, 255), Fill = Color3.fromRGB(120, 190, 255) },
@@ -430,7 +423,6 @@ local function updateTeamVisual(plr)
     if plr == player then return end
     local char = plr.Character; if not char then return end
 
-    -- Always remove old highlight first
     local old = char:FindFirstChild("FPSH_HL")
     if old then old:Destroy() end
 
@@ -491,16 +483,12 @@ State.Maid:Give(Players.PlayerAdded:Connect(function(p)
 end))
 
 -- ═══════════════════════════════════════════════════════════════
--- PING OPTIMIZER
+-- PING OPTIMIZER (SafeSet)
 -- ═══════════════════════════════════════════════════════════════
-pcall(function()
-    SoundService.RespectFilteringEnabled = true
-    SoundService.DopplerScale = 0
-    SoundService.DistanceFactor = 3.33
-end)
-pcall(function()
-    Workspace.ClientAnimatorThrottling = Enum.ClientAnimatorThrottlingMode.Optimized
-end)
+safeSet(SoundService, "RespectFilteringEnabled", true)
+safeSet(SoundService, "DopplerScale", 0)
+safeSet(SoundService, "DistanceFactor", 3.33)
+safeSet(Workspace, "ClientAnimatorThrottling", Enum.ClientAnimatorThrottlingMode and Enum.ClientAnimatorThrottlingMode.Optimized or nil)
 
 -- ═══════════════════════════════════════════════════════════════
 -- CLAY LOOK (PostFX)
@@ -557,7 +545,7 @@ local function switchProfile(name)
     if not PROFILES[name] then return end
     State.Profile = name
     applyClayLook()
-    sweepWorkspace() -- re-apply clay with new profile
+    sweepWorkspace()
     print(("[%s] 🎚️ Profile → %s"):format(SCRIPT_NAME, name))
 end
 
@@ -631,7 +619,6 @@ pad.PaddingTop = UDim.new(0, 8)
 pad.PaddingBottom = UDim.new(0, 8)
 pad.Parent = main
 
--- Row 1: labels
 local lblFPS = Instance.new("TextLabel")
 lblFPS.Size = UDim2.new(0, 50, 0, 14); lblFPS.BackgroundTransparency = 1
 lblFPS.Text = "FPS"; lblFPS.Font = Enum.Font.GothamBold; lblFPS.TextSize = 12
@@ -647,7 +634,6 @@ lblPing.TextColor3 = Color3.fromRGB(150, 150, 170)
 lblPing.TextXAlignment = Enum.TextXAlignment.Right
 lblPing.Parent = main
 
--- Row 2: values
 local valFPS = Instance.new("TextLabel")
 valFPS.Size = UDim2.new(0, 80, 0, 32); valFPS.Position = UDim2.new(0, 0, 0, 12)
 valFPS.BackgroundTransparency = 1; valFPS.Text = "0"
@@ -668,7 +654,6 @@ valPing.TextColor3 = Color3.fromRGB(220, 220, 240)
 valPing.TextXAlignment = Enum.TextXAlignment.Right
 valPing.Parent = main
 
--- Row 3: extra info (profile / entities)
 local valExtra = Instance.new("TextLabel")
 valExtra.Size = UDim2.new(1, 0, 0, 12); valExtra.Position = UDim2.new(0, 0, 0, 46)
 valExtra.BackgroundTransparency = 1
@@ -678,7 +663,6 @@ valExtra.TextColor3 = Color3.fromRGB(160, 160, 180)
 valExtra.TextXAlignment = Enum.TextXAlignment.Left
 valExtra.Parent = main
 
--- Row 4: graph
 local graphFrame = Instance.new("Frame")
 graphFrame.Size = UDim2.new(1, 0, 0, 12); graphFrame.Position = UDim2.new(0, 0, 1, -12)
 graphFrame.BackgroundTransparency = 1; graphFrame.Parent = main
@@ -758,14 +742,12 @@ taskNew(function()
         local fps = frames / elapsed
         frames = 0; lastT = now
 
-        -- Smooth FPS (avg 4 samples)
         table.insert(State.FpsSamples, fps)
         if #State.FpsSamples > 4 then table.remove(State.FpsSamples, 1) end
         local avgFPS = 0
         for _, v in ipairs(State.FpsSamples) do avgFPS += v end
         avgFPS /= #State.FpsSamples
 
-        -- Ping
         local raw = getRawPing()
         if raw then
             table.insert(State.PingSamples, raw)
@@ -773,7 +755,6 @@ taskNew(function()
         end
         local ping, pmin, pmax = getSmoothedPing()
 
-        -- Update FPS
         valFPS.Text = tostring(math.floor(avgFPS + 0.5))
         local c = getColor(avgFPS)
         if c ~= lastColor then
@@ -783,20 +764,17 @@ taskNew(function()
             TweenService:Create(glow, TweenInfo.new(0.4), { Color = c }):Play()
         end
 
-        -- Update Ping
         if ping then
             valPing.Text = ("%d/%d/%d"):format(pmin or 0, ping, pmax or 0)
             valPing.TextColor3 = ping < 60 and COLORS.Excellent
                 or (ping < 120 and COLORS.Good or COLORS.Bad)
         end
 
-        -- Update extra
         local entityCount = #CollectionService:GetTagged(TAG_CLAYED)
         valExtra.Text = ("🎚️ %s%s | 🧱 %d"):format(
             State.Profile, State.AutoQuality and " (Auto)" or "", entityCount)
 
-        -- Update graph
-        table.insert(State.FpsSamples, avgFPS) -- reuse for graph below
+        table.insert(State.FpsSamples, avgFPS)
         local shown = {}
         for i = math.max(1, #State.FpsSamples - BARS + 1), #State.FpsSamples do
             table.insert(shown, State.FpsSamples[i])
@@ -810,7 +788,6 @@ taskNew(function()
             }):Play()
         end
 
-        -- Auto quality check
         if State.AutoQuality then
             if avgFPS < 25 and State.Profile ~= "Boost" then
                 local idx = table.find(PROFILE_ORDER, State.Profile) or 2
@@ -858,7 +835,6 @@ end))
 applyClayLook()
 sweepWorkspace()
 
--- Repaint clay periodically (tag-aware so it's cheap)
 taskNew(function()
     while script.Parent do
         task.wait(getProfile().SweepInterval)
@@ -889,8 +865,6 @@ taskNew(function()
     end
 end)
 
--- ═══════════════════════════════════════════════════════════════
 print(("[%s] ✅ v%s loaded — Profile: %s | Auto: %s")
     :format(SCRIPT_NAME, SCRIPT_VERSION, State.Profile, State.AutoQuality and "ON" or "OFF"))
 print(("[%s] 💡 F1=HUD F2=Team F3=Profile F4=Auto | _G.__FPS_CLAY_HUD"))
--- ═══════════════════════════════════════════════════════════════
